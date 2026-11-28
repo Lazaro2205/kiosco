@@ -1,7 +1,84 @@
+const { Article, BranchStock, Category } = require('../models');
 const { AppError } = require('../middlewares/error');
 
-// Catálogo de artículos del tenant. Las existencias viven en BranchStock
+// Catálogo de artículos de una empresa. Las existencias viven en BranchStock
 // (son por sucursal), por eso getAllArticles les hace un overlay opcional.
+// Todas las funciones reciben orgId primero.
+//
+// Categoría: en la base se guarda categoryId (referencia a Category). Para no
+// romper el front, la API sigue aceptando el nombre (`category`) al crear o
+// editar, y devuelve el nombre en `category` junto con `categoryId`.
+
+// ==========================================
+// CATEGORÍAS (helpers internos)
+// ==========================================
+
+/**
+ * Obtiene el id de la categoría pedida. Acepta categoryId o el nombre; si
+ * viene el nombre y la categoría no existe en la empresa, la crea.
+ * @param {string} orgId Empresa.
+ * @param {Object} data { categoryId, category }
+ * @returns {Promise<import('mongoose').Types.ObjectId|null>} El id, o null si va sin categoría.
+ * @throws {Error} 400 si el categoryId no es de esta empresa.
+ */
+const resolveCategoryId = async (orgId, { categoryId, category }) => {
+    if (categoryId) {
+        const existente = await Category.findOne({ orgId, _id: categoryId }).select('_id');
+        if (!existente) throw new AppError(400, 'Categoría inexistente');
+        return existente._id;
+    }
+
+    const nombre = category && String(category).trim();
+    if (!nombre) return null;
+
+    const filtro = { orgId, name: nombre };
+    try {
+        const cat = await Category.findOneAndUpdate(
+            filtro,
+            { $setOnInsert: { orgId, name: nombre, requiereVencimiento: false } },
+            { new: true, upsert: true }
+        );
+        return cat._id;
+    } catch (error) {
+        // Dos pedidos simultáneos con el mismo nombre: el segundo choca con el
+        // índice único y alcanza con leer la que creó el primero.
+        if (error.code === 11000) return (await Category.findOne(filtro).select('_id'))._id;
+        throw error;
+    }
+};
+
+/**
+ * Agrega a cada artículo el nombre de su categoría en `category`.
+ * @param {string} orgId Empresa.
+ * @param {Array<Object>} articles Artículos como objetos planos.
+ * @returns {Promise<Array<Object>>} Los mismos artículos, con `category`.
+ */
+const withCategoryNames = async (orgId, articles) => {
+    const ids = [...new Set(articles.map(a => a.categoryId?.toString()).filter(Boolean))];
+    const categorias = ids.length
+        ? await Category.find({ orgId, _id: { $in: ids } }).select('name').lean()
+        : [];
+    const nombres = new Map(categorias.map(c => [c._id.toString(), c.name]));
+    for (const a of articles) a.category = a.categoryId ? nombres.get(a.categoryId.toString()) || '' : '';
+    return articles;
+};
+
+/**
+ * Traduce los errores de índice único de Article a mensajes para el usuario.
+ * @param {Error} error
+ * @throws {Error} 400 si es un código o código de barras repetido; si no, el mismo error.
+ */
+const throwDuplicateError = (error) => {
+    if (error.code === 11000) {
+        if (error.keyPattern?.barcode || error.message?.includes('barcode')) {
+            throw new AppError(400, 'Ya existe un artículo con ese código de barras');
+        }
+        if (error.keyPattern?.code || error.message?.includes('code')) {
+            throw new AppError(400, 'Ya existe un artículo con ese código');
+        }
+    }
+    throw error;
+};
 
 // ==========================================
 // LECTURA
@@ -10,23 +87,24 @@ const { AppError } = require('../middlewares/error');
 /**
  * Lista los artículos activos. Si se pasa branchId, agrega existencias
  * (stock y costo promedio) de esa sucursal a cada artículo.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} [branchId] Sucursal para la que se quiere ver el stock.
  * @param {number} [page=1] Página a obtener.
  * @param {number} [limit=10] Cantidad de artículos por página.
  * @returns {Promise<Object>} { items, total, totalPages }
  */
-const getAllArticles = async (models, branchId, page = 1, limit = 10) => {
+const getAllArticles = async (orgId, branchId, page = 1, limit = 10) => {
     const skip = (page - 1) * limit;
+    const filtro = { orgId, active: true };
 
     const [articles, total] = await Promise.all([
-        models.Article.find({ active: true }).sort({ name: 1 }).skip(skip).limit(limit).lean(),
-        models.Article.countDocuments({ active: true })
+        Article.find(filtro).sort({ name: 1 }).skip(skip).limit(limit).lean(),
+        Article.countDocuments(filtro)
     ]);
 
     if (branchId && articles.length > 0) {
         const articleIds = articles.map(a => a._id);
-        const stocks = await models.BranchStock.find({ branchId, articleId: { $in: articleIds } }).lean();
+        const stocks = await BranchStock.find({ orgId, branchId, articleId: { $in: articleIds } }).lean();
         const porArticulo = new Map(stocks.map(s => [s.articleId.toString(), s]));
         for (const a of articles) {
             const s = porArticulo.get(a._id.toString());
@@ -34,9 +112,9 @@ const getAllArticles = async (models, branchId, page = 1, limit = 10) => {
             a.avgCost = s?.avgCost ?? 0;
         }
     }
-    
+
     return {
-        items: articles,
+        items: await withCategoryNames(orgId, articles),
         total,
         totalPages: Math.ceil(total / limit)
     };
@@ -46,18 +124,18 @@ const getAllArticles = async (models, branchId, page = 1, limit = 10) => {
  * Catálogo con existencias de una sucursal, para la grilla del punto de
  * venta del operario. A diferencia de getAllArticles, NUNCA expone el costo
  * promedio: el operario no debe ver el margen del negocio.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} branchId Sucursal activa del operario.
  * @returns {Promise<Array>} Artículos activos con stock de esa sucursal.
  */
-const getArticlesForBranch = async (models, branchId) => {
+const getArticlesForBranch = async (orgId, branchId) => {
     const [articles, stocks] = await Promise.all([
-        models.Article.find({ active: true }).sort({ name: 1 }).lean(),
-        models.BranchStock.find({ branchId }).lean()
+        Article.find({ orgId, active: true }).sort({ name: 1 }).lean(),
+        BranchStock.find({ orgId, branchId }).lean()
     ]);
     const porArticulo = new Map(stocks.map(s => [s.articleId.toString(), s.quantity]));
     for (const a of articles) a.stock = porArticulo.get(a._id.toString()) ?? 0;
-    return articles;
+    return withCategoryNames(orgId, articles);
 };
 
 // ==========================================
@@ -66,12 +144,14 @@ const getArticlesForBranch = async (models, branchId) => {
 
 /**
  * Crea un artículo nuevo en el catálogo.
- * @param {Object} models Modelos del tenant.
- * @param {Object} data Datos del artículo: { code, barcode, name, description, category, unit, salePrice }.
- * @returns {Promise<Object>} Artículo creado.
- * @throws {Error} 400 si faltan datos obligatorios o el precio es inválido.
+ * @param {string} orgId Empresa.
+ * @param {Object} data Datos del artículo: { code, barcode, name, description,
+ *   categoryId o category (nombre), unit, salePrice, imageUrl }.
+ * @returns {Promise<Object>} Artículo creado, con el nombre de su categoría.
+ * @throws {Error} 400 si faltan datos obligatorios, el precio es inválido o
+ *                 el código / código de barras ya existe en la empresa.
  */
-const createArticle = async (models, { code, barcode, name, description, category, unit, salePrice, imageUrl, image_url, image }) => {
+const createArticle = async (orgId, { code, barcode, name, description, categoryId, category, unit, salePrice, imageUrl, image_url, image }) => {
     if (!code || !name || salePrice === undefined) {
         throw new AppError(400, 'Faltan código, nombre o precio de venta');
     }
@@ -80,37 +160,24 @@ const createArticle = async (models, { code, barcode, name, description, categor
     }
 
     const cleanBarcode = barcode && String(barcode).trim() ? String(barcode).trim() : undefined;
-    const cleanCategory = category && String(category).trim() ? String(category).trim() : '';
-
-    if (cleanCategory && models.Category) {
-        await models.Category.updateOne(
-            { name: cleanCategory },
-            { $setOnInsert: { name: cleanCategory, requiereVencimiento: false } },
-            { upsert: true }
-        ).catch(() => {});
-    }
+    const catId = await resolveCategoryId(orgId, { categoryId, category });
 
     try {
-        return await models.Article.create({
+        const article = await Article.create({
+            orgId,
             code: String(code).trim(),
             barcode: cleanBarcode,
-            name: name.trim(),
+            name: String(name).trim(),
             description,
-            category: cleanCategory,
+            categoryId: catId || undefined,
             unit,
             salePrice: Number(salePrice),
             imageUrl: imageUrl || image_url || image
         });
+        const [conNombre] = await withCategoryNames(orgId, [article.toObject()]);
+        return conNombre;
     } catch (error) {
-        if (error.code === 11000) {
-            if (error.keyPattern?.code || error.message?.includes('code')) {
-                throw new AppError(400, 'Ya existe un artículo con ese código');
-            }
-            if (error.keyPattern?.barcode || error.message?.includes('barcode')) {
-                throw new AppError(400, 'Ya existe un artículo con ese código de barras');
-            }
-        }
-        throw error;
+        throwDuplicateError(error);
     }
 };
 
@@ -119,59 +186,54 @@ const createArticle = async (models, { code, barcode, name, description, categor
 // ==========================================
 
 /**
- * Actualiza los datos de un artículo existente.
- * @param {Object} models Modelos del tenant.
+ * Actualiza los datos de un artículo existente de la empresa.
+ * La categoría solo cambia si el pedido trae `categoryId` o `category`;
+ * vacía deja el artículo sin categoría.
+ * @param {string} orgId Empresa.
  * @param {string} id ObjectId del artículo.
  * @param {Object} data Datos a actualizar.
- * @returns {Promise<Object>} Artículo actualizado.
- * @throws {Error} 404 si no existe.
+ * @returns {Promise<Object>} Artículo actualizado, con el nombre de su categoría.
+ * @throws {Error} 404 si no existe en la empresa; 400 si el código o el
+ *                 código de barras ya existe.
  */
-const updateArticle = async (models, id, { code, barcode, name, description, category, unit, salePrice, imageUrl, image_url, image, active }) => {
+const updateArticle = async (orgId, id, data) => {
+    const { code, barcode, name, description, unit, salePrice, imageUrl, image_url, image, active } = data;
     const cleanBarcode = barcode && String(barcode).trim() ? String(barcode).trim() : undefined;
-    const cleanCategory = category && String(category).trim() ? String(category).trim() : '';
 
-    if (cleanCategory && models.Category) {
-        await models.Category.updateOne(
-            { name: cleanCategory },
-            { $setOnInsert: { name: cleanCategory, requiereVencimiento: false } },
-            { upsert: true }
-        ).catch(() => {});
+    const set = {
+        code: code ? String(code).trim() : undefined,
+        barcode: cleanBarcode,
+        name: name ? String(name).trim() : undefined,
+        description,
+        unit,
+        salePrice: salePrice !== undefined ? Number(salePrice) : undefined,
+        imageUrl: imageUrl || image_url || image,
+        active
+    };
+    const unset = {};
+    if (cleanBarcode === undefined) unset.barcode = 1;
+
+    const tocaCategoria = 'categoryId' in data || 'category' in data;
+    if (tocaCategoria) {
+        const catId = await resolveCategoryId(orgId, data);
+        if (catId) set.categoryId = catId;
+        else unset.categoryId = 1;
     }
 
+    const updateDoc = { $set: set };
+    if (Object.keys(unset).length) updateDoc.$unset = unset;
+
     try {
-        const updateData = {
-            code: code ? String(code).trim() : undefined,
-            barcode: cleanBarcode,
-            name: name ? String(name).trim() : undefined,
-            description,
-            category: cleanCategory,
-            unit,
-            salePrice: salePrice !== undefined ? Number(salePrice) : undefined,
-            imageUrl: imageUrl || image_url || image,
-            active
-        };
-
-        const updateDoc = cleanBarcode === undefined 
-            ? { $set: updateData, $unset: { barcode: 1 } }
-            : { $set: updateData };
-
-        const article = await models.Article.findOneAndUpdate(
-            { _id: id },
+        const article = await Article.findOneAndUpdate(
+            { orgId, _id: id },
             updateDoc,
             { new: true, runValidators: true }
         );
         if (!article) throw new AppError(404, 'Artículo no encontrado');
-        return article;
+        const [conNombre] = await withCategoryNames(orgId, [article.toObject()]);
+        return conNombre;
     } catch (error) {
-        if (error.code === 11000) {
-            if (error.keyPattern?.code || error.message?.includes('code')) {
-                throw new AppError(400, 'Ya existe un artículo con ese código');
-            }
-            if (error.keyPattern?.barcode || error.message?.includes('barcode')) {
-                throw new AppError(400, 'Ya existe un artículo con ese código de barras');
-            }
-        }
-        throw error;
+        throwDuplicateError(error);
     }
 };
 
@@ -182,13 +244,13 @@ const updateArticle = async (models, id, { code, barcode, name, description, cat
 /**
  * Da de baja lógica un artículo: sale del catálogo pero las ventas
  * históricas quedan intactas.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} id ObjectId del artículo.
- * @throws {Error} 404 si no existe.
+ * @throws {Error} 404 si no existe en la empresa.
  */
-const deactivateArticle = async (models, id) => {
-    const article = await models.Article.findOneAndUpdate(
-        { _id: id },
+const deactivateArticle = async (orgId, id) => {
+    const article = await Article.findOneAndUpdate(
+        { orgId, _id: id },
         { active: false },
         { new: true }
     );
@@ -203,17 +265,18 @@ const deactivateArticle = async (models, id) => {
  * Busca artículos activos de la sucursal que tengan código de barras pero sin imagen.
  * Consulta OpenFoodFacts y autocompleta la imagen si la encuentra.
  * Diseñado para correr en background sin bloquear la ejecución.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} branchId Sucursal de donde sacar los artículos.
  */
-const syncMissingImagesForBranch = async (models, branchId) => {
+const syncMissingImagesForBranch = async (orgId, branchId) => {
     try {
-        const branchStocks = await models.BranchStock.find({ branchId }).select('articleId').lean();
+        const branchStocks = await BranchStock.find({ orgId, branchId }).select('articleId').lean();
         const articleIds = branchStocks.map(s => s.articleId);
 
         if (articleIds.length === 0) return;
 
-        const articles = await models.Article.find({
+        const articles = await Article.find({
+            orgId,
             _id: { $in: articleIds },
             active: true,
             $or: [
@@ -230,13 +293,13 @@ const syncMissingImagesForBranch = async (models, branchId) => {
                 // y los scanners a veces agregan texto basura como "(EAN / EAN-13)".
                 rawCode = article.barcode || article.code || '';
                 const cleanCode = rawCode.replace(/\D/g, '');
-                
+
                 if (cleanCode.length < 8) continue; // No parece un código de barras válido
 
                 const response = await fetch(`https://world.openfoodfacts.org/api/v0/product/${cleanCode}.json`);
                 if (!response.ok) continue;
                 const data = await response.json();
-                
+
                 if (data.status === 1 && data.product) {
                     const imgUrl = data.product.image_url || data.product.image_front_url;
                     if (imgUrl) {

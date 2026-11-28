@@ -6,7 +6,7 @@ const { respondError } = require('../utils/logger');
 
 const getOpen = async (req, res) => {
     try {
-        const data = await getOpenCash(req.tenantModels, req.operator.branchId);
+        const data = await getOpenCash(req.orgId, req.operator.branchId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'cash.getOpen' });
@@ -15,7 +15,7 @@ const getOpen = async (req, res) => {
 
 const open = async (req, res) => {
     try {
-        const data = await openCash(req.tenantModels, req.operator, req.body.openingAmount);
+        const data = await openCash(req.orgId, req.operator, req.body.openingAmount);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'cash.open', inputs: req.body });
@@ -24,7 +24,7 @@ const open = async (req, res) => {
 
 const close = async (req, res) => {
     try {
-        const data = await closeCash(req.tenantModels, req.operator, req.body);
+        const data = await closeCash(req.orgId, req.operator, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'cash.close', inputs: req.body });
@@ -33,7 +33,7 @@ const close = async (req, res) => {
 
 const getLastClosed = async (req, res) => {
     try {
-        const data = await getLastClosedCash(req.tenantModels, req.params.branchId);
+        const data = await getLastClosedCash(req.orgId, req.params.branchId);
         res.json({ success: true, data: data || {} });
     } catch (error) {
         respondError(res, error, { context: 'cash.getLastClosed' });

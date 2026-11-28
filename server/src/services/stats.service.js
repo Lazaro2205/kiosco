@@ -1,9 +1,10 @@
-const mongoose = require('mongoose');
-
-const oid = (v) => new mongoose.Types.ObjectId(String(v));
+const { Sale, Purchase, LedgerEntry, Article, User } = require('../models');
+const { oid } = require('../utils/ids');
 
 // Reportes y estadísticas del dashboard del propietario. Todo de solo lectura:
 // agrega sobre Sale, Purchase y LedgerEntry, nunca escribe.
+// Todas las funciones reciben orgId primero. En los aggregate el orgId se
+// convierte a ObjectId con oid(): ahí Mongoose no convierte los tipos solo.
 
 // ==========================================
 // RESUMEN
@@ -12,12 +13,12 @@ const oid = (v) => new mongoose.Types.ObjectId(String(v));
 /**
  * Resumen para el dashboard: ingresos/egresos del libro diario + margen
  * bruto real de ventas (precio - costo promedio al momento de vender).
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {Object} [filter={}] Filtros: { branchId, from, to }.
  * @returns {Promise<Object>} { ingresos, egresos, saldoNeto, ventas }.
  */
-const getSummary = async (models, { branchId, from, to } = {}) => {
-    const match = {};
+const getSummary = async (orgId, { branchId, from, to } = {}) => {
+    const match = { orgId: oid(orgId) };
     if (branchId) match.branchId = oid(branchId);
     if (from || to) {
         match.createdAt = {};
@@ -25,14 +26,14 @@ const getSummary = async (models, { branchId, from, to } = {}) => {
         if (to) match.createdAt.$lte = new Date(to);
     }
 
-    const porTipo = await models.LedgerEntry.aggregate([
+    const porTipo = await LedgerEntry.aggregate([
         { $match: match },
         { $group: { _id: '$type', total: { $sum: '$amount' } } }
     ]);
     const ingresos = porTipo.find(r => r._id === 'ingreso')?.total || 0;
     const egresos = porTipo.find(r => r._id === 'egreso')?.total || 0;
 
-    const [margen] = await models.Sale.aggregate([
+    const [margen] = await Sale.aggregate([
         { $match: match },
         { $unwind: '$items' },
         {
@@ -67,13 +68,13 @@ const getSummary = async (models, { branchId, from, to } = {}) => {
  * Análisis completo para el panel de estadísticas: top artículos,
  * histórico de precios de compra/venta, ventas por operario, balance
  * mensual y desglose de egresos.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {Object} [filter={}] Filtros: { branchId, from, to }.
  * @returns {Promise<Object>} { topArticles, priceHistory, salesByOperator,
  *   monthlyBalance, monthlySummary, expenseBreakdown }.
  */
-const getAnalytics = async (models, { branchId, from, to } = {}) => {
-    const match = {};
+const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
+    const match = { orgId: oid(orgId) };
     if (branchId) match.branchId = oid(branchId);
     if (from || to) {
         match.createdAt = {};
@@ -82,7 +83,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
     }
 
     const [topArticles, purchaseHistory, saleHistory, operatorSales, monthlyBalance, expenseBreakdown, articleCatalog] = await Promise.all([
-        models.Sale.aggregate([
+        Sale.aggregate([
             { $match: match },
             { $unwind: '$items' },
             {
@@ -97,7 +98,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
             { $sort: { soldUnits: -1, revenue: -1 } },
             { $limit: 8 }
         ]),
-        models.Purchase.aggregate([
+        Purchase.aggregate([
             { $match: match },
             { $unwind: '$items' },
             {
@@ -112,7 +113,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
             },
             { $sort: { avgCost: -1 } }
         ]),
-        models.Sale.aggregate([
+        Sale.aggregate([
             { $match: match },
             { $unwind: '$items' },
             {
@@ -126,7 +127,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
             },
             { $sort: { unitsSold: -1 } }
         ]),
-        models.Sale.aggregate([
+        Sale.aggregate([
             { $match: match },
             {
                 $group: {
@@ -137,7 +138,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
             },
             { $sort: { totalSales: -1 } }
         ]),
-        models.LedgerEntry.aggregate([
+        LedgerEntry.aggregate([
             { $match: match },
             {
                 $group: {
@@ -154,7 +155,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
             },
             { $sort: { '_id.month': 1 } }
         ]),
-        models.LedgerEntry.aggregate([
+        LedgerEntry.aggregate([
             { $match: { ...match, type: 'egreso' } },
             {
                 $group: {
@@ -166,7 +167,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
             { $sort: { total: -1 } },
             { $limit: 8 }
         ]),
-        models.Article.find({ active: true }).select('_id name salePrice').lean()
+        Article.find({ orgId, active: true }).select('_id name salePrice').lean()
     ]);
 
     const articleMap = new Map(articleCatalog.map((article) => [article._id.toString(), article]));
@@ -205,7 +206,7 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
     }).filter((item) => item.avgPurchasePrice > 0 || item.avgSalePrice > 0 || item.currentSalePrice > 0)
       .sort((a, b) => (b.unitsSold || 0) - (a.unitsSold || 0) || (b.currentDifference || 0) - (a.currentDifference || 0));
 
-    const operatorNames = await models.User.find({}).select('_id name').lean();
+    const operatorNames = await User.find({ orgId }).select('_id name').lean();
     const operatorMap = new Map(operatorNames.map((operator) => [operator._id.toString(), operator.name]));
 
     const salesByOperator = operatorSales
@@ -264,14 +265,14 @@ const getAnalytics = async (models, { branchId, from, to } = {}) => {
 
 /**
  * Libro diario: últimos movimientos de ingresos/egresos.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {Object} [filter={}] Filtros: { branchId, limit }.
  * @returns {Promise<Array>} Movimientos ordenados por fecha descendente.
  */
-const getMovements = async (models, { branchId, limit = 50 } = {}) => {
-    const filtro = {};
+const getMovements = async (orgId, { branchId, limit = 50 } = {}) => {
+    const filtro = { orgId };
     if (branchId) filtro.branchId = branchId;
-    return models.LedgerEntry.find(filtro).sort({ createdAt: -1 }).limit(Number(limit));
+    return LedgerEntry.find(filtro).sort({ createdAt: -1 }).limit(Number(limit));
 };
 
 module.exports = { getSummary, getAnalytics, getMovements };

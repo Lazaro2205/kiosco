@@ -6,7 +6,7 @@ const { respondError } = require('../utils/logger');
 
 const getSummaryHandler = async (req, res) => {
     try {
-        const data = await getSummary(req.tenantModels, req.query);
+        const data = await getSummary(req.orgId, req.query);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'stats.getSummary' });
@@ -15,7 +15,7 @@ const getSummaryHandler = async (req, res) => {
 
 const getAnalyticsHandler = async (req, res) => {
     try {
-        const data = await getAnalytics(req.tenantModels, req.query);
+        const data = await getAnalytics(req.orgId, req.query);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'stats.getAnalytics' });
@@ -24,7 +24,7 @@ const getAnalyticsHandler = async (req, res) => {
 
 const getMovementsHandler = async (req, res) => {
     try {
-        const data = await getMovements(req.tenantModels, req.query);
+        const data = await getMovements(req.orgId, req.query);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'stats.getMovements' });
@@ -33,7 +33,7 @@ const getMovementsHandler = async (req, res) => {
 
 const getCashSessionsHandler = async (req, res) => {
     try {
-        const data = await listAllSessions(req.tenantModels, req.query.branchId);
+        const data = await listAllSessions(req.orgId, req.query.branchId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'stats.getCashSessions' });
@@ -42,7 +42,7 @@ const getCashSessionsHandler = async (req, res) => {
 
 const getCashSessionMovementsHandler = async (req, res) => {
     try {
-        const data = await getSessionMovements(req.tenantModels, req.params.id);
+        const data = await getSessionMovements(req.orgId, req.params.id);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'stats.getCashSessionMovements' });
@@ -51,7 +51,7 @@ const getCashSessionMovementsHandler = async (req, res) => {
 
 const getCashSessionSalesHandler = async (req, res) => {
     try {
-        const data = await getSalesBySession(req.tenantModels, req.params.id);
+        const data = await getSalesBySession(req.orgId, req.params.id);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'stats.getCashSessionSales' });
