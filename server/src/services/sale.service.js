@@ -4,6 +4,7 @@ const { removeStockForSale } = require('./stock.service');
 const { getOpenCash } = require('./cash.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS } = require('../config/constants');
+const { dayRange } = require('../utils/dates');
 
 // Ventas registradas por un operario dentro de una caja abierta.
 // Todas las funciones reciben orgId primero.
@@ -77,8 +78,9 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
                 number, items: saleItems, total, paymentMethod
             }], { session });
 
+            // cashSessionId: así la venta aparece en los movimientos de su caja.
             await LedgerEntry.create([{
-                orgId, branchId: operator.branchId,
+                orgId, branchId: operator.branchId, cashSessionId: caja._id,
                 type: 'ingreso', source: 'venta',
                 concept: `Venta #${number}`,
                 amount: total, paymentMethod, saleId: venta._id
@@ -135,18 +137,15 @@ const getRecentSales = async (orgId, branchId, limit = 30) => {
 };
 
 /**
- * Ventas del día de una sucursal.
- * (La zona horaria se corrige en la tarjeta 1.10: hoy usa la hora del server.)
+ * Ventas del día de una sucursal. "Hoy" es el día en la zona horaria del
+ * negocio (Argentina), no el del server: así funciona igual si el server
+ * corre en UTC.
  * @param {string} orgId Empresa.
  * @param {string} branchId
  * @returns {Promise<Array>} Ventas de hoy, con el nombre del operario populado.
  */
 const getDailyByBranch = async (orgId, branchId) => {
-    const start = new Date();
-    start.setHours(0, 0, 0, 0);
-
-    const end = new Date();
-    end.setHours(23, 59, 59, 999);
+    const { start, end } = dayRange();
 
     return Sale.find({
         orgId,

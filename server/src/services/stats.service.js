@@ -1,5 +1,7 @@
 const { Sale, Purchase, LedgerEntry, Article, User } = require('../models');
 const { oid } = require('../utils/ids');
+const { parseDateFilter } = require('../utils/dates');
+const { TIMEZONE } = require('../config/constants');
 
 // Reportes y estadísticas del dashboard del propietario. Todo de solo lectura:
 // agrega sobre Sale, Purchase y LedgerEntry, nunca escribe.
@@ -14,7 +16,8 @@ const { oid } = require('../utils/ids');
  * Resumen para el dashboard: ingresos/egresos del libro diario + margen
  * bruto real de ventas (precio - costo promedio al momento de vender).
  * @param {string} orgId Empresa.
- * @param {Object} [filter={}] Filtros: { branchId, from, to }.
+ * @param {Object} [filter={}] Filtros: { branchId, from, to }. from/to aceptan
+ *   una fecha ("2026-11-30", un día en Argentina) o fecha y hora ISO.
  * @returns {Promise<Object>} { ingresos, egresos, saldoNeto, ventas }.
  */
 const getSummary = async (orgId, { branchId, from, to } = {}) => {
@@ -22,8 +25,8 @@ const getSummary = async (orgId, { branchId, from, to } = {}) => {
     if (branchId) match.branchId = oid(branchId);
     if (from || to) {
         match.createdAt = {};
-        if (from) match.createdAt.$gte = new Date(from);
-        if (to) match.createdAt.$lte = new Date(to);
+        if (from) match.createdAt.$gte = parseDateFilter(from, 'from');
+        if (to) match.createdAt.$lte = parseDateFilter(to, 'to');
     }
 
     const porTipo = await LedgerEntry.aggregate([
@@ -69,7 +72,8 @@ const getSummary = async (orgId, { branchId, from, to } = {}) => {
  * histórico de precios de compra/venta, ventas por operario, balance
  * mensual y desglose de egresos.
  * @param {string} orgId Empresa.
- * @param {Object} [filter={}] Filtros: { branchId, from, to }.
+ * @param {Object} [filter={}] Filtros: { branchId, from, to }. from/to aceptan
+ *   una fecha ("2026-11-30", un día en Argentina) o fecha y hora ISO.
  * @returns {Promise<Object>} { topArticles, priceHistory, salesByOperator,
  *   monthlyBalance, monthlySummary, expenseBreakdown }.
  */
@@ -78,8 +82,8 @@ const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
     if (branchId) match.branchId = oid(branchId);
     if (from || to) {
         match.createdAt = {};
-        if (from) match.createdAt.$gte = new Date(from);
-        if (to) match.createdAt.$lte = new Date(to);
+        if (from) match.createdAt.$gte = parseDateFilter(from, 'from');
+        if (to) match.createdAt.$lte = parseDateFilter(to, 'to');
     }
 
     const [topArticles, purchaseHistory, saleHistory, operatorSales, monthlyBalance, expenseBreakdown, articleCatalog] = await Promise.all([
@@ -143,7 +147,8 @@ const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
             {
                 $group: {
                     _id: {
-                        month: { $dateToString: { format: '%Y-%m', date: '$createdAt' } }
+                        // Mes en la zona del negocio: una venta del 30/11 a las 22 h es de noviembre.
+                        month: { $dateToString: { format: '%Y-%m', date: '$createdAt', timezone: TIMEZONE } }
                     },
                     ingresos: {
                         $sum: { $cond: [{ $eq: ['$type', 'ingreso'] }, '$amount', 0] }
