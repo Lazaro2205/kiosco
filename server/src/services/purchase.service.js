@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Purchase, Supplier, Article, Category, LedgerEntry } = require('../models');
+const { Purchase, Supplier, Article, Category, LedgerEntry, Branch } = require('../models');
 const { addStockFromPurchase } = require('./stock.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS } = require('../config/constants');
@@ -19,8 +19,9 @@ const { PAYMENT_METHODS } = require('../config/constants');
  * @param {string} createdBy ID de quien registra la compra (dueño u operario).
  * @param {Object} data Datos de la compra: { branchId, supplierId, supplierName, notes, items, paymentMethod }.
  * @returns {Promise<Object>} La compra creada.
- * @throws {Error} 400 si faltan datos, el método de pago es inválido, el
- *                 proveedor no existe, o algún artículo/cantidad/costo es inválido.
+ * @throws {Error} 400 si faltan datos, el método de pago es inválido, la
+ *                 sucursal o el proveedor no son de la empresa, o algún
+ *                 artículo/cantidad/costo es inválido.
  */
 const createPurchase = async (orgId, createdBy, { branchId, supplierId, supplierName, notes, items, paymentMethod }) => {
     if (!PAYMENT_METHODS.includes(paymentMethod)) {
@@ -30,6 +31,11 @@ const createPurchase = async (orgId, createdBy, { branchId, supplierId, supplier
     if (!Array.isArray(items) || items.length === 0) {
         throw new AppError(400, 'La compra debe incluir al menos un artículo');
     }
+
+    // La sucursal destino tiene que ser de esta empresa: si no, el stock
+    // quedaría apuntando a una sucursal ajena.
+    const sucursal = await Branch.exists({ orgId, _id: branchId });
+    if (!sucursal) throw new AppError(400, 'Sucursal inexistente');
 
     // Si viene supplierId, el nombre se toma del proveedor registrado
     // (y tiene que ser un proveedor de esta empresa).

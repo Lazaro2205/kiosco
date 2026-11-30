@@ -165,10 +165,14 @@ const closeCash = async (orgId, operator, { closingAmount }) => {
             }
         });
 
-        // Tarea en background: intentar autocompletar imágenes faltantes con OFF
-        syncMissingImagesForBranch(orgId, operator.branchId).catch(err => {
-            console.error('Error en background task syncMissingImagesForBranch:', err);
-        });
+        // Tarea en background: intentar autocompletar imágenes faltantes con OFF.
+        // En los tests no corre: saldría a internet y quedaría viva después de
+        // cerrar la base.
+        if (process.env.NODE_ENV !== 'test') {
+            syncMissingImagesForBranch(orgId, operator.branchId).catch(err => {
+                console.error('Error en background task syncMissingImagesForBranch:', err);
+            });
+        }
 
         return caja;
     } finally {

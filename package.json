@@ -12,7 +12,8 @@
     "dev:client": "npm run dev -w client",
     "seed": "npm run seed -w server",
     "seed:reset": "npm run seed:reset -w server",
-    "build": "npm run build -w client"
+    "build": "npm run build -w client",
+    "test": "npm run test -w server"
   },
   "engines": {
     "node": ">=20"
