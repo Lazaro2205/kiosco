@@ -1,4 +1,6 @@
+const { LedgerEntry, Note, Supplier } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { requireOrgId } = require('../utils/orgScope');
 
 const VALID_TYPES = ['compra', 'mantenimiento', 'reporte', 'otro'];
 const VALID_STATUS = ['pendiente', 'revision', 'aprobada', 'cerrada', 'rechazada'];
@@ -12,13 +14,14 @@ const VALID_STATUS = ['pendiente', 'revision', 'aprobada', 'cerrada', 'rechazada
 
 /**
  * Crea una nota nueva enviada por un operario.
- * @param {Object} models Modelos del tenant.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {Object} operator Operario autenticado (req.operator): { branchId, userId }.
  * @param {Object} payload Datos de la nota: { type, title, description, supplierId, paymentMethod, items }.
  * @returns {Promise<Object>} Nota creada.
  * @throws {Error} 400 si el tipo es inválido, falta título/descripción, o el proveedor no existe.
  */
-const createNote = async (models, operator, payload) => {
+const createNote = async (orgId, operator, payload) => {
+    requireOrgId(orgId);
     const { type, title, description, supplierId, paymentMethod, items = [] } = payload || {};
     let { supplierName } = payload || {};
 
@@ -34,7 +37,7 @@ const createNote = async (models, operator, payload) => {
 
     // Si viene supplierId, el nombre se toma del proveedor registrado.
     if (supplierId) {
-        const proveedor = await models.Supplier.findById(supplierId);
+        const proveedor = await Supplier.findOne({ _id: supplierId, orgId });
         if (!proveedor) throw new AppError(400, 'Proveedor inexistente');
         supplierName = proveedor.name;
     }
@@ -52,7 +55,8 @@ const createNote = async (models, operator, payload) => {
         (acc, item) => acc + (Number(item.unitCost || 0) * Number(item.quantity || 0)), 0
     );
 
-    return models.Note.create({
+    return Note.create({
+        orgId,
         branchId: operator.branchId,
         createdBy: operator.userId,
         type,
@@ -72,26 +76,28 @@ const createNote = async (models, operator, payload) => {
 // ==========================================
 
 /**
- * Lista las notas del tenant (vista del propietario), opcionalmente filtradas por sucursal.
- * @param {Object} models Modelos del tenant.
+ * Lista las notas de la empresa (vista del propietario), opcionalmente filtradas por sucursal.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {Object} [filter={}]
  * @param {string} [filter.branchId]
  * @returns {Promise<Array>} Notas ordenadas por fecha descendente.
  */
-const getAllNotes = async (models, { branchId } = {}) => {
-    const filtro = {};
+const getAllNotes = async (orgId, { branchId } = {}) => {
+    requireOrgId(orgId);
+    const filtro = { orgId };
     if (branchId) filtro.branchId = branchId;
-    return models.Note.find(filtro).sort({ createdAt: -1 }).populate('createdBy', 'name username');
+    return Note.find(filtro).sort({ createdAt: -1 }).populate('createdBy', 'name username');
 };
 
 /**
  * Lista las notas creadas por el operario autenticado.
- * @param {Object} models Modelos del tenant.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {Object} operator Operario autenticado: { branchId, userId }.
  * @returns {Promise<Array>} Notas del operario, ordenadas por fecha descendente.
  */
-const getNotesByOperator = async (models, operator) => {
-    return models.Note.find({ branchId: operator.branchId, createdBy: operator.userId })
+const getNotesByOperator = async (orgId, operator) => {
+    requireOrgId(orgId);
+    return Note.find({ orgId, branchId: operator.branchId, createdBy: operator.userId })
         .sort({ createdAt: -1 })
         .populate('createdBy', 'name username');
 };
@@ -103,26 +109,29 @@ const getNotesByOperator = async (models, operator) => {
 /**
  * El propietario cambia el estado de una nota. Si la cierra y es una nota
  * de compra, asienta el egreso correspondiente en el libro diario.
- * @param {Object} models Modelos del tenant.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {Object} owner Propietario autenticado (no usado en la lógica, reservado para auditoría futura).
  * @param {string} id ObjectId de la nota.
  * @param {Object} data { status, ownerComment }
  * @returns {Promise<Object>} Nota actualizada.
- * @throws {Error} 400 si el estado es inválido; 404 si la nota no existe.
+ * @throws {Error} 400 si el estado es inválido; 404 si la nota no existe
+ *                 (o si es de otra empresa).
  */
-const updateNoteStatus = async (models, owner, id, { status, ownerComment }) => {
+const updateNoteStatus = async (orgId, owner, id, { status, ownerComment }) => {
+    requireOrgId(orgId);
     if (!VALID_STATUS.includes(status)) {
         throw new AppError(400, 'Estado inválido');
     }
 
-    const note = await models.Note.findById(id);
+    const note = await Note.findOne({ _id: id, orgId });
     if (!note) throw new AppError(404, 'Nota no encontrada');
 
     note.status = status;
     if (ownerComment !== undefined) note.ownerComment = ownerComment;
 
     if (status === 'cerrada' && note.type === 'compra' && !note.ledgerEntryId) {
-        const entry = await models.LedgerEntry.create({
+        const entry = await LedgerEntry.create({
+            orgId,
             branchId: note.branchId,
             type: 'egreso',
             source: 'nota',

@@ -7,7 +7,7 @@ const { respondError } = require('../utils/logger');
 
 const getAll = async (req, res) => {
     try {
-        const data = await getAllCategories(req.tenantModels);
+        const data = await getAllCategories(req.orgId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'categories.getAll' });
@@ -16,7 +16,7 @@ const getAll = async (req, res) => {
 
 const create = async (req, res) => {
     try {
-        const data = await createCategory(req.tenantModels, req.body);
+        const data = await createCategory(req.orgId, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'categories.create', inputs: req.body });
@@ -25,7 +25,7 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
     try {
-        const data = await updateCategory(req.tenantModels, req.params.id, req.body);
+        const data = await updateCategory(req.orgId, req.params.id, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'categories.update', inputs: req.body });
@@ -34,7 +34,7 @@ const update = async (req, res) => {
 
 const toggleActive = async (req, res) => {
     try {
-        const data = await toggleCategoryActive(req.tenantModels, req.params.id, req.body.active);
+        const data = await toggleCategoryActive(req.orgId, req.params.id, req.body.active);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'categories.toggleActive' });
@@ -43,7 +43,7 @@ const toggleActive = async (req, res) => {
 
 const remove = async (req, res) => {
     try {
-        await deleteCategory(req.tenantModels, req.params.id);
+        await deleteCategory(req.orgId, req.params.id);
         res.json({ success: true, message: 'Categoría eliminada' });
     } catch (error) {
         respondError(res, error, { context: 'categories.delete' });

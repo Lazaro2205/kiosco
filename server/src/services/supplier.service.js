@@ -1,18 +1,22 @@
+const { Supplier } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { requireOrgId } = require('../utils/orgScope');
 
-// Gestión de proveedores del tenant.
+// Gestión de proveedores de la empresa. Todas las funciones reciben `orgId`
+// como primer parámetro y lo aplican en cada consulta.
 
 // ==========================================
 // LECTURA
 // ==========================================
 
 /**
- * Lista los proveedores activos, ordenados por nombre.
- * @param {Object} models Modelos del tenant.
+ * Lista los proveedores activos de la empresa, ordenados por nombre.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @returns {Promise<Array>} Proveedores activos.
  */
-const getAllSuppliers = async (models) => {
-    return models.Supplier.find({ active: true }).sort({ name: 1 });
+const getAllSuppliers = async (orgId) => {
+    requireOrgId(orgId);
+    return Supplier.find({ orgId, active: true }).sort({ name: 1 });
 };
 
 // ==========================================
@@ -21,18 +25,19 @@ const getAllSuppliers = async (models) => {
 
 /**
  * Crea un proveedor nuevo.
- * @param {Object} models Modelos del tenant.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {Object} data Datos del proveedor.
  * @returns {Promise<Object>} Proveedor creado.
  * @throws {Error} 400 si falta el nombre o ya existe un proveedor con ese nombre.
  */
-const createSupplier = async (models, { name, contactName, phone, email, address, cuit, notes }) => {
+const createSupplier = async (orgId, { name, contactName, phone, email, address, cuit, notes }) => {
+    requireOrgId(orgId);
     if (!name || !name.trim()) {
         throw new AppError(400, 'El nombre del proveedor es obligatorio');
     }
     try {
-        return await models.Supplier.create({
-            name: name.trim(), contactName, phone, email, address, cuit, notes
+        return await Supplier.create({
+            orgId, name: name.trim(), contactName, phone, email, address, cuit, notes
         });
     } catch (error) {
         // Este 400 con mensaje propio es distinto al 409 genérico de
@@ -51,15 +56,16 @@ const createSupplier = async (models, { name, contactName, phone, email, address
 
 /**
  * Actualiza los datos de un proveedor existente.
- * @param {Object} models Modelos del tenant.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {string} id ObjectId del proveedor.
  * @param {Object} data Datos a actualizar.
  * @returns {Promise<Object>} Proveedor actualizado.
- * @throws {Error} 404 si no existe.
+ * @throws {Error} 404 si no existe (o si es de otra empresa).
  */
-const updateSupplier = async (models, id, { name, contactName, phone, email, address, cuit, notes }) => {
-    const supplier = await models.Supplier.findOneAndUpdate(
-        { _id: id },
+const updateSupplier = async (orgId, id, { name, contactName, phone, email, address, cuit, notes }) => {
+    requireOrgId(orgId);
+    const supplier = await Supplier.findOneAndUpdate(
+        { _id: id, orgId },
         { name, contactName, phone, email, address, cuit, notes },
         { new: true, runValidators: true }
     );
@@ -74,13 +80,14 @@ const updateSupplier = async (models, id, { name, contactName, phone, email, add
 /**
  * Da de baja lógica un proveedor: deja de aparecer al cargar compras pero
  * su historial queda.
- * @param {Object} models Modelos del tenant.
+ * @param {string|ObjectId} orgId Empresa (del token).
  * @param {string} id ObjectId del proveedor.
- * @throws {Error} 404 si no existe.
+ * @throws {Error} 404 si no existe (o si es de otra empresa).
  */
-const deactivateSupplier = async (models, id) => {
-    const supplier = await models.Supplier.findOneAndUpdate(
-        { _id: id },
+const deactivateSupplier = async (orgId, id) => {
+    requireOrgId(orgId);
+    const supplier = await Supplier.findOneAndUpdate(
+        { _id: id, orgId },
         { active: false },
         { new: true }
     );

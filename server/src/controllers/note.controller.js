@@ -5,7 +5,7 @@ const { respondError } = require('../utils/logger');
 
 const getAll = async (req, res) => {
     try {
-        const data = await getAllNotes(req.tenantModels, { branchId: req.query.branchId });
+        const data = await getAllNotes(req.orgId, { branchId: req.query.branchId });
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'notes.getAll' });
@@ -14,7 +14,7 @@ const getAll = async (req, res) => {
 
 const getMine = async (req, res) => {
     try {
-        const data = await getNotesByOperator(req.tenantModels, req.operator);
+        const data = await getNotesByOperator(req.orgId, req.operator);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'notes.getMine' });
@@ -23,7 +23,7 @@ const getMine = async (req, res) => {
 
 const create = async (req, res) => {
     try {
-        const data = await createNote(req.tenantModels, req.operator, req.body);
+        const data = await createNote(req.orgId, req.operator, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'notes.create', inputs: req.body });
@@ -33,7 +33,7 @@ const create = async (req, res) => {
 const updateStatus = async (req, res) => {
     try {
         // La ruta admite dueño u operario con acceso (hybridAuth).
-        const data = await updateNoteStatus(req.tenantModels, req.owner || req.operator, req.params.id, req.body);
+        const data = await updateNoteStatus(req.orgId, req.owner || req.operator, req.params.id, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'notes.updateStatus', inputs: req.body });

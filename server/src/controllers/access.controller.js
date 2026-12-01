@@ -9,7 +9,7 @@ const getCodes = (req, res) => {
 
 const getOperators = async (req, res) => {
     try {
-        const data = await getOperatorsWithAccess(req.tenantModels);
+        const data = await getOperatorsWithAccess(req.orgId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'access.getOperators' });
@@ -19,7 +19,7 @@ const getOperators = async (req, res) => {
 const update = async (req, res) => {
     try {
         const { code, enabled } = req.body;
-        const data = await setOperatorAccess(req.tenantModels, req.params.id, code, enabled);
+        const data = await setOperatorAccess(req.orgId, req.params.id, code, enabled);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'access.update', inputs: req.body });

@@ -5,7 +5,7 @@ const { respondError } = require('../utils/logger');
 
 const getAll = async (req, res) => {
     try {
-        const data = await getAllUsers(req.tenantModels);
+        const data = await getAllUsers(req.orgId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'users.getAll' });
@@ -14,7 +14,7 @@ const getAll = async (req, res) => {
 
 const create = async (req, res) => {
     try {
-        const data = await createUser(req.tenantModels, req.body);
+        const data = await createUser(req.orgId, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'users.create', inputs: req.body });
@@ -23,7 +23,7 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
     try {
-        const data = await updateUser(req.tenantModels, req.params.id, req.body);
+        const data = await updateUser(req.orgId, req.params.id, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'users.update', inputs: req.body });

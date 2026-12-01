@@ -173,6 +173,8 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | `npm run dev:server` | API en modo desarrollo (reinicia al cambiar código) |
 | `npm run dev:client` | Front con Vite en el puerto 5174 |
 | `npm run seed` | Carga los datos demo en la base de `MONGODB_URI` |
+| `npm run seed:reset` | Borra la empresa `DEMO01` con todos sus datos y la vuelve a crear (no toca otras empresas) |
+| `npm test` | Corre los tests del server con una base en memoria (la primera vez baja el binario de MongoDB; no toca Atlas ni tu `.env`) |
 | `npm run build` | Build de producción del front |
 
 ### Problemas comunes
@@ -184,7 +186,8 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | `Port 5174 is already in use` | El client usa `strictPort`: cerrar lo que ocupa el puerto |
 | `EADDRINUSE` en el server | Otro proceso usa el 4000: cambiar `PORT` (y `VITE_API_URL` con él) |
 | No conecta a Atlas | Revisar usuario y password de la URI, y que tu IP esté en *Network Access* |
-| Falla al arrancar la base en memoria | Probar con Atlas, o ver el mensaje del binario de MongoDB que no se pudo descargar o ejecutar |
+| `libcrypto.so.1.1` no se encuentra al correr `npm test` o la base en memoria (Linux) | MongoDB 4.4 necesita OpenSSL 1.1, que las distros nuevas ya no traen. Bajá `libssl1.1_*_amd64.deb` de `archive.ubuntu.com/ubuntu/pool/main/o/openssl/`, extraelo con `dpkg -x` y copiá `libcrypto.so.1.1` y `libssl.so.1.1` a `server/.devlibs/` (git la ignora y el server la usa sola). Si tu CPU tiene AVX, otra salida es `MONGOMS_VERSION=7.0.14 npm test` |
+| Otro error al arrancar la base en memoria | Probar con Atlas, o leer el mensaje del binario de MongoDB que no se pudo descargar o ejecutar |
 | `/admin` no muestra datos | Faltan los datos demo: `npm run seed` (con Atlas) |
 
 ## API (resumen)

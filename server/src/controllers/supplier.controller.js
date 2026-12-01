@@ -5,7 +5,7 @@ const { respondError } = require('../utils/logger');
 
 const getAll = async (req, res) => {
     try {
-        const data = await getAllSuppliers(req.tenantModels);
+        const data = await getAllSuppliers(req.orgId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'suppliers.getAll' });
@@ -14,7 +14,7 @@ const getAll = async (req, res) => {
 
 const create = async (req, res) => {
     try {
-        const data = await createSupplier(req.tenantModels, req.body);
+        const data = await createSupplier(req.orgId, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'suppliers.create', inputs: req.body });
@@ -23,7 +23,7 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
     try {
-        const data = await updateSupplier(req.tenantModels, req.params.id, req.body);
+        const data = await updateSupplier(req.orgId, req.params.id, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'suppliers.update', inputs: req.body });
@@ -32,7 +32,7 @@ const update = async (req, res) => {
 
 const deactivate = async (req, res) => {
     try {
-        await deactivateSupplier(req.tenantModels, req.params.id);
+        await deactivateSupplier(req.orgId, req.params.id);
         res.json({ success: true, message: 'Proveedor dado de baja' });
     } catch (error) {
         respondError(res, error, { context: 'suppliers.deactivate' });

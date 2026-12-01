@@ -220,10 +220,6 @@ describe('Separación entre empresas', () => {
         });
     });
 
-    // Módulos que todavía filtran por req.tenantModels: entran con la 1.3 de Tobi.
-    describe('pendientes de la tarjeta 1.3', () => {
-        for (const modulo of ['sucursales', 'operarios', 'categorías', 'proveedores', 'notas', 'accesos']) {
-            it(`${modulo}: A no ve los de B`, { todo: 'se suma cuando el módulo filtre por orgId (tarjeta 1.3)' });
-        }
-    });
+    // Sucursales, operarios, categorías, proveedores, notas y accesos (tarjeta 1.3):
+    // sus tests de separación entre empresas están en administracion.test.js.
 });

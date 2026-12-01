@@ -5,7 +5,7 @@ const { respondError } = require('../utils/logger');
 
 const getAll = async (req, res) => {
     try {
-        const data = await getAllBranches(req.tenantModels);
+        const data = await getAllBranches(req.orgId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'branches.getAll' });
@@ -14,7 +14,7 @@ const getAll = async (req, res) => {
 
 const create = async (req, res) => {
     try {
-        const data = await createBranch(req.tenantModels, req.body);
+        const data = await createBranch(req.orgId, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'branches.create', inputs: req.body });
@@ -23,7 +23,7 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
     try {
-        const data = await updateBranch(req.tenantModels, req.params.id, req.body);
+        const data = await updateBranch(req.orgId, req.params.id, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'branches.update', inputs: req.body });
@@ -32,7 +32,7 @@ const update = async (req, res) => {
 
 const deactivate = async (req, res) => {
     try {
-        await deactivateBranch(req.tenantModels, req.params.id);
+        await deactivateBranch(req.orgId, req.params.id);
         res.json({ success: true, message: 'Sucursal dada de baja' });
     } catch (error) {
         respondError(res, error, { context: 'branches.deactivate' });
