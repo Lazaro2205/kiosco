@@ -6,7 +6,7 @@ const { respondError } = require('../utils/logger');
 
 const create = async (req, res) => {
     try {
-        const data = await createSale(req.tenantModels, req.operator, req.body);
+        const data = await createSale(req.orgId, req.operator, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'sales.create', inputs: req.body });
@@ -16,7 +16,7 @@ const create = async (req, res) => {
 // Ventas de la caja actualmente abierta (para el resumen del turno).
 const getCurrentSession = async (req, res) => {
     try {
-        const data = await getCurrentSessionSales(req.tenantModels, req.operator);
+        const data = await getCurrentSessionSales(req.orgId, req.operator);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'sales.getCurrentSession' });
@@ -25,7 +25,7 @@ const getCurrentSession = async (req, res) => {
 
 const getRecent = async (req, res) => {
     try {
-        const data = await getDailyByBranch(req.tenantModels, req.params.branchId);
+        const data = await getDailyByBranch(req.orgId, req.params.branchId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'sales.getRecent' });

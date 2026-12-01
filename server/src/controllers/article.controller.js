@@ -10,7 +10,7 @@ const getAll = async (req, res) => {
     try {
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 10;
-        const result = await getAllArticles(req.tenantModels, req.query.branchId, page, limit);
+        const result = await getAllArticles(req.orgId, req.query.branchId, page, limit);
         
         // Devolvemos los artículos en 'data' para no romper temporalmente
         // el frontend actual, e incluimos la metadata de paginación extra.
@@ -33,7 +33,7 @@ const getAll = async (req, res) => {
 // venta). No expone avgCost: el operario no debe ver el costo/margen.
 const getForOperator = async (req, res) => {
     try {
-        const data = await getArticlesForBranch(req.tenantModels, req.operator.branchId);
+        const data = await getArticlesForBranch(req.orgId, req.operator.branchId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'articles.getForOperator' });
@@ -42,7 +42,7 @@ const getForOperator = async (req, res) => {
 
 const create = async (req, res) => {
     try {
-        const data = await createArticle(req.tenantModels, req.body);
+        const data = await createArticle(req.orgId, req.body);
         res.status(201).json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'articles.create', inputs: req.body });
@@ -51,7 +51,7 @@ const create = async (req, res) => {
 
 const update = async (req, res) => {
     try {
-        const data = await updateArticle(req.tenantModels, req.params.id, req.body);
+        const data = await updateArticle(req.orgId, req.params.id, req.body);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'articles.update', inputs: req.body });
@@ -60,7 +60,7 @@ const update = async (req, res) => {
 
 const deactivate = async (req, res) => {
     try {
-        await deactivateArticle(req.tenantModels, req.params.id);
+        await deactivateArticle(req.orgId, req.params.id);
         res.json({ success: true, message: 'Artículo dado de baja' });
     } catch (error) {
         respondError(res, error, { context: 'articles.deactivate' });
@@ -73,7 +73,7 @@ const setStock = async (req, res) => {
         if (!branchId || quantity === undefined) {
             return res.status(400).json({ success: false, message: 'Faltan branchId o quantity' });
         }
-        const data = await setStockManual(req.tenantModels, branchId, req.params.id, quantity);
+        const data = await setStockManual(req.orgId, branchId, req.params.id, quantity);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'articles.setStock' });

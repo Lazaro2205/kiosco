@@ -1,7 +1,10 @@
+const mongoose = require('mongoose');
+const { CashSession, Sale, LedgerEntry } = require('../models');
 const { AppError } = require('../middlewares/error');
 const { syncMissingImagesForBranch } = require('./article.service');
 
 // Caja de una sucursal: apertura, cierre y consulta de estado.
+// Todas las funciones reciben orgId primero.
 
 // ==========================================
 // LECTURA
@@ -9,36 +12,38 @@ const { syncMissingImagesForBranch } = require('./article.service');
 
 /**
  * Devuelve la caja abierta de una sucursal, si hay una.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} branchId
  * @returns {Promise<Object|null>} La sesión de caja abierta, o null.
  */
-const getOpenCash = async (models, branchId) => {
-    return models.CashSession.findOne({ branchId, status: 'open' });
+const getOpenCash = async (orgId, branchId) => {
+    return CashSession.findOne({ orgId, branchId, status: 'open' });
 };
 
 /**
  * Devuelve el último cierre de caja de una sucursal.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} branchId
  * @returns {Promise<Object|null>} La última sesión cerrada, o null.
  */
-const getLastClosedCash = async (models, branchId) => {
-    return models.CashSession.findOne({
+const getLastClosedCash = async (orgId, branchId) => {
+    return CashSession.findOne({
+        orgId,
         branchId,
         status: 'closed'
     }).sort({ closedAt: -1 });
 };
 
 /**
- * Devuelve todas las sesiones de caja (historial), ordenadas por fecha.
- * @param {Object} models Modelos del tenant.
+ * Devuelve las sesiones de caja (historial), ordenadas por fecha.
+ * @param {string} orgId Empresa.
  * @param {string} [branchId] Filtrar por sucursal opcionalmente.
  * @returns {Promise<Array>} Sesiones de caja recientes (límite 50).
  */
-const listAllSessions = async (models, branchId) => {
-    const query = branchId ? { branchId } : {};
-    return models.CashSession.find(query)
+const listAllSessions = async (orgId, branchId) => {
+    const query = { orgId };
+    if (branchId) query.branchId = branchId;
+    return CashSession.find(query)
         .sort({ openedAt: -1 })
         .limit(50)
         .populate('branchId', 'name')
@@ -48,12 +53,12 @@ const listAllSessions = async (models, branchId) => {
 
 /**
  * Devuelve los movimientos (LedgerEntries) de una sesión de caja.
- * @param {Object} models Modelos del tenant.
- * @param {string} cashSessionId 
+ * @param {string} orgId Empresa.
+ * @param {string} cashSessionId
  * @returns {Promise<Array>} Movimientos del libro diario.
  */
-const getSessionMovements = async (models, cashSessionId) => {
-    return models.LedgerEntry.find({ cashSessionId })
+const getSessionMovements = async (orgId, cashSessionId) => {
+    return LedgerEntry.find({ orgId, cashSessionId })
         .sort({ createdAt: -1 })
         .populate('saleId')
         .populate('purchaseId');
@@ -61,12 +66,12 @@ const getSessionMovements = async (models, cashSessionId) => {
 
 /**
  * Devuelve las ventas de una sesión de caja.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {string} cashSessionId
  * @returns {Promise<Array>} Ventas de la sesión con operario populado.
  */
-const getSalesBySession = async (models, cashSessionId) => {
-    return models.Sale.find({ cashSessionId })
+const getSalesBySession = async (orgId, cashSessionId) => {
+    return Sale.find({ orgId, cashSessionId })
         .sort({ createdAt: -1 })
         .populate('operatorId', 'name');
 };
@@ -77,15 +82,16 @@ const getSalesBySession = async (models, cashSessionId) => {
 
 /**
  * Abre una caja para el operario en su sucursal activa.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {Object} operator Operario autenticado: { branchId, userId }.
  * @param {number} [openingAmount=0] Monto inicial en efectivo.
  * @returns {Promise<Object>} La sesión de caja creada.
  * @throws {Error} 409 si ya hay una caja abierta en esa sucursal.
  */
-const openCash = async (models, operator, openingAmount = 0) => {
+const openCash = async (orgId, operator, openingAmount = 0) => {
     try {
-        return await models.CashSession.create({
+        return await CashSession.create({
+            orgId,
             branchId: operator.branchId,
             openedBy: operator.userId,
             openingAmount: Number(openingAmount) || 0
@@ -106,30 +112,29 @@ const openCash = async (models, operator, openingAmount = 0) => {
  * Cierra la caja abierta de la sucursal del operario. El esperado es
  * apertura + ventas en EFECTIVO de la sesión; la diferencia (sobrante o
  * faltante) queda asentada en el libro diario.
- * @param {Object} models Modelos del tenant.
+ * @param {string} orgId Empresa.
  * @param {Object} operator Operario autenticado: { branchId, userId }.
  * @param {Object} data { closingAmount }
  * @returns {Promise<Object>} La sesión de caja cerrada.
  * @throws {Error} 400 si falta el monto contado; 409 si no hay caja abierta.
  */
-const closeCash = async (models, operator, { closingAmount }) => {
+const closeCash = async (orgId, operator, { closingAmount }) => {
     if (closingAmount === undefined || closingAmount === null) {
         throw new AppError(400, 'Falta el monto contado al cierre (closingAmount)');
     }
 
-    // La sesión debe crearse en la conexión del tenant, no en la conexión
-    // por defecto de mongoose, para que las transacciones impacten la BD correcta.
-    const session = await models.CashSession.db.startSession();
+    const session = await mongoose.startSession();
     try {
         let caja;
         await session.withTransaction(async () => {
-            caja = await models.CashSession.findOne({
-                branchId: operator.branchId, status: 'open'
+            caja = await CashSession.findOne({
+                orgId, branchId: operator.branchId, status: 'open'
             }).session(session);
             if (!caja) throw new AppError(409, 'No hay una caja abierta para cerrar', 'NO_OPEN_CASH');
 
-            const [efectivo] = await models.Sale.aggregate([
-                { $match: { cashSessionId: caja._id, paymentMethod: 'efectivo' } },
+            // caja.orgId ya es ObjectId: sirve tal cual en el aggregate.
+            const [efectivo] = await Sale.aggregate([
+                { $match: { orgId: caja.orgId, cashSessionId: caja._id, paymentMethod: 'efectivo' } },
                 { $group: { _id: null, total: { $sum: '$total' } } }
             ]).session(session);
 
@@ -145,7 +150,8 @@ const closeCash = async (models, operator, { closingAmount }) => {
             await caja.save({ session });
 
             if (difference !== 0) {
-                await models.LedgerEntry.create([{
+                await LedgerEntry.create([{
+                    orgId,
                     branchId: operator.branchId,
                     type: difference > 0 ? 'ingreso' : 'egreso',
                     source: 'cierre_caja',
@@ -159,10 +165,14 @@ const closeCash = async (models, operator, { closingAmount }) => {
             }
         });
 
-        // Tarea en background: intentar autocompletar imágenes faltantes con OFF
-        syncMissingImagesForBranch(models, operator.branchId).catch(err => {
-            console.error('Error en background task syncMissingImagesForBranch:', err);
-        });
+        // Tarea en background: intentar autocompletar imágenes faltantes con OFF.
+        // En los tests no corre: saldría a internet y quedaría viva después de
+        // cerrar la base.
+        if (process.env.NODE_ENV !== 'test') {
+            syncMissingImagesForBranch(orgId, operator.branchId).catch(err => {
+                console.error('Error en background task syncMissingImagesForBranch:', err);
+            });
+        }
 
         return caja;
     } finally {

@@ -1,8 +1,11 @@
+const mongoose = require('mongoose');
+const { Purchase, Supplier, Article, Category, LedgerEntry, Branch } = require('../models');
 const { addStockFromPurchase } = require('./stock.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS } = require('../config/constants');
 
 // Compras de mercadería que registra el propietario.
+// Todas las funciones reciben orgId primero.
 
 // ==========================================
 // CREACIÓN
@@ -12,14 +15,15 @@ const { PAYMENT_METHODS } = require('../config/constants');
  * Registra una compra: suma stock en la sucursal destino, recalcula el
  * costo promedio ponderado de cada artículo y asienta el egreso en el
  * libro diario. Todo dentro de una transacción (o entra todo, o nada).
- * @param {Object} models Modelos del tenant.
- * @param {string} clerkUserId ID del propietario que registra la compra.
+ * @param {string} orgId Empresa.
+ * @param {string} createdBy ID de quien registra la compra (dueño u operario).
  * @param {Object} data Datos de la compra: { branchId, supplierId, supplierName, notes, items, paymentMethod }.
  * @returns {Promise<Object>} La compra creada.
- * @throws {Error} 400 si faltan datos, el método de pago es inválido, el
- *                 proveedor no existe, o algún artículo/cantidad/costo es inválido.
+ * @throws {Error} 400 si faltan datos, el método de pago es inválido, la
+ *                 sucursal o el proveedor no son de la empresa, o algún
+ *                 artículo/cantidad/costo es inválido.
  */
-const createPurchase = async (models, clerkUserId, { branchId, supplierId, supplierName, notes, items, paymentMethod }) => {
+const createPurchase = async (orgId, createdBy, { branchId, supplierId, supplierName, notes, items, paymentMethod }) => {
     if (!PAYMENT_METHODS.includes(paymentMethod)) {
         throw new AppError(400, 'Método de pago inválido');
     }
@@ -28,26 +32,31 @@ const createPurchase = async (models, clerkUserId, { branchId, supplierId, suppl
         throw new AppError(400, 'La compra debe incluir al menos un artículo');
     }
 
-    // Si viene supplierId, el nombre se toma del proveedor registrado.
+    // La sucursal destino tiene que ser de esta empresa: si no, el stock
+    // quedaría apuntando a una sucursal ajena.
+    const sucursal = await Branch.exists({ orgId, _id: branchId });
+    if (!sucursal) throw new AppError(400, 'Sucursal inexistente');
+
+    // Si viene supplierId, el nombre se toma del proveedor registrado
+    // (y tiene que ser un proveedor de esta empresa).
     if (supplierId) {
-        const proveedor = await models.Supplier.findById(supplierId);
+        const proveedor = await Supplier.findOne({ orgId, _id: supplierId });
         if (!proveedor) throw new AppError(400, 'Proveedor inexistente');
         supplierName = proveedor.name;
     }
 
-    // La sesión debe crearse en la conexión del tenant, no en la conexión
-    // por defecto de mongoose, para que las transacciones impacten la BD correcta.
-    const session = await models.Purchase.db.startSession();
+    const session = await mongoose.startSession();
     try {
         let compra;
         await session.withTransaction(async () => {
             const ids = items.map(i => i.articleId);
-            const articulos = await models.Article.find({ _id: { $in: ids } }).session(session);
+            const articulos = await Article.find({ orgId, _id: { $in: ids } }).session(session);
             const porId = new Map(articulos.map(a => [a._id.toString(), a]));
 
-            const categoryNames = [...new Set(articulos.map(a => a.category).filter(Boolean))];
-            const categories = await models.Category.find({ name: { $in: categoryNames } }).session(session);
-            const catReqVto = new Map(categories.map(c => [c.name, c.requiereVencimiento]));
+            // Qué categorías de estos artículos exigen lote y vencimiento.
+            const categoryIds = [...new Set(articulos.map(a => a.categoryId?.toString()).filter(Boolean))];
+            const categories = await Category.find({ orgId, _id: { $in: categoryIds } }).session(session);
+            const catReqVto = new Map(categories.map(c => [c._id.toString(), c.requiereVencimiento]));
 
             const purchaseItems = [];
             let total = 0;
@@ -59,11 +68,11 @@ const createPurchase = async (models, clerkUserId, { branchId, supplierId, suppl
                 if (!Number.isInteger(qty) || qty <= 0) throw new AppError(400, 'Cantidad inválida');
                 if (!Number.isFinite(unitCost) || unitCost < 0) throw new AppError(400, 'Costo inválido');
 
-                await addStockFromPurchase(models, {
+                await addStockFromPurchase(orgId, {
                     branchId, articleId: art._id, quantity: qty, unitCost
                 }, session);
 
-                const reqVto = art.category ? catReqVto.get(art.category) : false;
+                const reqVto = art.categoryId ? catReqVto.get(art.categoryId.toString()) : false;
                 if (reqVto) {
                     if (!item.lote || !String(item.lote).trim()) {
                         throw new AppError(400, `El artículo ${art.name} requiere especificar el lote obligatoriamente`);
@@ -81,13 +90,13 @@ const createPurchase = async (models, clerkUserId, { branchId, supplierId, suppl
             }
             total = Math.round(total * 100) / 100;
 
-            [compra] = await models.Purchase.create([{
-                branchId, supplierId, supplierName, notes,
-                items: purchaseItems, total, paymentMethod, createdBy: clerkUserId
+            [compra] = await Purchase.create([{
+                orgId, branchId, supplierId, supplierName, notes,
+                items: purchaseItems, total, paymentMethod, createdBy
             }], { session });
 
-            await models.LedgerEntry.create([{
-                branchId,
+            await LedgerEntry.create([{
+                orgId, branchId,
                 type: 'egreso', source: 'compra',
                 concept: `Compra de mercadería${supplierName ? ` - ${supplierName}` : ''}`,
                 amount: total, paymentMethod, purchaseId: compra._id
@@ -104,16 +113,16 @@ const createPurchase = async (models, clerkUserId, { branchId, supplierId, suppl
 // ==========================================
 
 /**
- * Lista las últimas compras del tenant, opcionalmente filtradas por sucursal.
- * @param {Object} models Modelos del tenant.
+ * Lista las últimas compras de la empresa, opcionalmente filtradas por sucursal.
+ * @param {string} orgId Empresa.
  * @param {Object} [filter={}]
  * @param {string} [filter.branchId]
  * @returns {Promise<Array>} Últimas 200 compras, ordenadas por fecha descendente.
  */
-const getAllPurchases = async (models, { branchId } = {}) => {
-    const filtro = {};
+const getAllPurchases = async (orgId, { branchId } = {}) => {
+    const filtro = { orgId };
     if (branchId) filtro.branchId = branchId;
-    return models.Purchase.find(filtro).sort({ createdAt: -1 }).limit(200);
+    return Purchase.find(filtro).sort({ createdAt: -1 }).limit(200);
 };
 
 module.exports = { createPurchase, getAllPurchases };
