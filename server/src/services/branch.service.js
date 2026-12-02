@@ -1,5 +1,6 @@
 const { Branch, User } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { assertOrgCanAdd } = require('./plan.service');
 const { requireOrgId } = require('../utils/orgScope');
 
 // Gestión de sucursales de la empresa. Todas las funciones reciben `orgId`
@@ -28,13 +29,14 @@ const getAllBranches = async (orgId) => {
  * @param {string|ObjectId} orgId Empresa (del token).
  * @param {Object} data Datos de la sucursal: { name, address, phone }.
  * @returns {Promise<Object>} Sucursal creada.
- * @throws {Error} 400 si falta el nombre.
+ * @throws {Error} 400 si falta el nombre; 403 PLAN_LIMIT si el plan no permite más.
  */
 const createBranch = async (orgId, { name, address, phone }) => {
     requireOrgId(orgId);
     if (!name || !name.trim()) {
         throw new AppError(400, 'El nombre de la sucursal es obligatorio');
     }
+    await assertOrgCanAdd(orgId, 'branches');   // plan gratis: 1 sucursal (tarjeta 4.3)
     return Branch.create({ orgId, name: name.trim(), address, phone });
 };
 

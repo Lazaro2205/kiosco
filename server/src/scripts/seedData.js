@@ -8,7 +8,7 @@ const bcrypt = require('bcrypt');
 const models = require('../models');
 const { createPurchase } = require('../services/purchase.service');
 
-const { Organization, Branch, User, Category, Supplier, Article } = models;
+const { Organization, Account, Branch, User, Category, Supplier, Article } = models;
 const DEMO_CODE = 'DEMO01';
 
 /** Fecha a N días de hoy (para los vencimientos de los lotes). */
@@ -23,9 +23,20 @@ async function seedDemo() {
     if (existente) return false;
 
     const org = await Organization.create({
-        adminId: 'demo_admin', name: 'Kiosco Demo', code: DEMO_CODE, ownerClerkId: 'demo_owner_sin_clerk'
+        name: 'Kiosco Demo', code: DEMO_CODE,
+        // El dueño demo es con el que entra devAuth en desarrollo.
+        owners: [{ clerkUserId: 'demo_owner_sin_clerk', email: 'demo@kiosco.local' }],
+        createdBy: 'demo_owner_sin_clerk'
     });
     const orgId = org._id;
+
+    // El dueño demo tiene plan Esencial: la demo usa dos sucursales, más de
+    // lo que permite el plan gratis (tarjeta 4.3).
+    await Account.updateOne(
+        { clerkUserId: 'demo_owner_sin_clerk' },
+        { $set: { plan: 'esencial', email: 'demo@kiosco.local' } },
+        { upsert: true }
+    );
 
     const [centro, norte] = await Branch.create([
         { orgId, name: 'Sucursal Centro', address: 'San Martín 123' },
@@ -112,7 +123,8 @@ async function resetDemo() {
     if (!org) return false;
 
     for (const [nombre, Model] of Object.entries(models)) {
-        if (nombre === 'Organization') continue;
+        // Organization y Account no tienen orgId (la cuenta es del dueño).
+        if (nombre === 'Organization' || nombre === 'Account') continue;
         const { deletedCount } = await Model.deleteMany({ orgId: org._id });
         if (deletedCount) console.log(`🧹 ${nombre}: ${deletedCount} borrados`);
     }

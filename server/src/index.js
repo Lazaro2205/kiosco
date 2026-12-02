@@ -3,8 +3,17 @@ require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
 const { connectDB } = require('./config/db');
 const app = require('./app');
+const { usaDevAuth, describirModo } = require('./middlewares/auth');
 
 const PORT = process.env.PORT || 4000;
+
+// Fuera de desarrollo el panel del dueño solo funciona con Clerk: sin la
+// clave, mejor no arrancar que levantar una API del dueño que responde 503.
+if (!usaDevAuth() && !process.env.CLERK_SECRET_KEY && process.env.NODE_ENV === 'production') {
+    console.error('❌ ERROR CRÍTICO: falta CLERK_SECRET_KEY en producción');
+    process.exit(1);
+}
+console.log(`🔐 Auth del dueño: ${describirModo()}`);
 
 connectDB()
     .then(() => {

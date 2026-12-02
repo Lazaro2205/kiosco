@@ -3,7 +3,9 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 
 const { notFound, errorHandler } = require('./middlewares/error');
-const { ownerAuth, requireOrg } = require('./middlewares/devAuth');
+// El auth del propietario (Clerk, o devAuth solo en desarrollo) se elige en
+// middlewares/auth.js.
+const { ownerAuth } = require('./middlewares/auth');
 const { operatorAuth } = require('./middlewares/operatorAuth');
 const { hybridAuth } = require('./middlewares/hybridAuth');
 const { checkAccess } = require('./middlewares/checkAccess');

@@ -3,6 +3,7 @@
 // que filtrar por él (ver docs/decisiones, decisión 1).
 module.exports = {
     Organization: require('./organization'),
+    Account: require('./account'),
     Branch: require('./branch'),
     User: require('./user'),
     Article: require('./article'),

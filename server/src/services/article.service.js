@@ -1,5 +1,6 @@
 const { Article, BranchStock, Category } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { assertOrgCanAdd } = require('./plan.service');
 
 // Catálogo de artículos de una empresa. Las existencias viven en BranchStock
 // (son por sucursal), por eso getAllArticles les hace un overlay opcional.
@@ -159,7 +160,18 @@ const createArticle = async (orgId, { code, barcode, name, description, category
         throw new AppError(400, 'Precio de venta inválido');
     }
 
+    await assertOrgCanAdd(orgId, 'articles');   // plan gratis: 25 productos (tarjeta 4.3)
+
     const cleanBarcode = barcode && String(barcode).trim() ? String(barcode).trim() : undefined;
+    // El índice único de barcode ya frena duplicados, pero acá se valida antes
+    // para decir con qué artículo choca: dos artículos con el mismo código de
+    // barras harían que el lector agregue uno u otro al azar.
+    if (cleanBarcode) {
+        const existente = await Article.findOne({ orgId, barcode: cleanBarcode, active: true }).select('name').lean();
+        if (existente) {
+            throw new AppError(400, `Ya existe un artículo con ese código de barras (${existente.name})`);
+        }
+    }
     const catId = await resolveCategoryId(orgId, { categoryId, category });
 
     try {
@@ -198,6 +210,10 @@ const createArticle = async (orgId, { code, barcode, name, description, category
  */
 const updateArticle = async (orgId, id, data) => {
     const { code, barcode, name, description, unit, salePrice, imageUrl, image_url, image, active } = data;
+    // Reactivar un artículo cuenta como sumar uno (límite del plan, tarjeta 4.3).
+    if (active === true && await Article.exists({ _id: id, orgId, active: false })) {
+        await assertOrgCanAdd(orgId, 'articles');
+    }
     const cleanBarcode = barcode && String(barcode).trim() ? String(barcode).trim() : undefined;
 
     const set = {

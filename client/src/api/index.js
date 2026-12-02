@@ -116,6 +116,12 @@ export const deleteArticulo = (id) => apiOwner.delete(`/api/articles/${id}`);
 export const updateStock = (id, branchId, quantity) =>
     apiOwner.patch(`/api/articles/${id}/stock`, { branchId, quantity });
 
+// Suma unidades al stock de una sucursal sin registrar compra (atómico: no
+// pisa ventas que estén ocurriendo en la caja al mismo tiempo).
+// Se usa en pages/admin/escaner.
+export const sumarStock = (id, branchId, cantidad) =>
+    apiOwner.patch(`/api/articles/${id}/stock`, { branchId, increment: cantidad });
+
 // ─── Categorías ─────────────────────────────────────────────────────────────
 
 // Lista todas las categorías del tenant.

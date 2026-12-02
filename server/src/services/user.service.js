@@ -1,6 +1,7 @@
 const bcrypt = require('bcrypt');
 const { Branch, User } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { assertOrgCanAdd } = require('./plan.service');
 const { requireOrgId } = require('../utils/orgScope');
 
 const MIN_PASSWORD_LENGTH = 4;
@@ -52,6 +53,7 @@ const createUser = async (orgId, { username, password, name, branchIds }) => {
     if (String(password).length < MIN_PASSWORD_LENGTH) {
         throw new AppError(400, 'La contraseña debe tener al menos 4 caracteres');
     }
+    await assertOrgCanAdd(orgId, 'operators');   // plan gratis: 2 operarios (tarjeta 4.3)
 
     const user = await User.create({
         orgId,
@@ -83,6 +85,10 @@ const updateUser = async (orgId, id, { name, branchIds, active, newPassword }) =
     const update = {};
     if (name !== undefined) update.name = name;
     if (active !== undefined) update.active = active;
+    // Reactivar un operario cuenta como sumar uno (límite del plan, tarjeta 4.3).
+    if (active === true && await User.exists({ _id: id, orgId, active: false })) {
+        await assertOrgCanAdd(orgId, 'operators');
+    }
     if (branchIds !== undefined) update.branchIds = await validarBranches(orgId, branchIds);
     if (newPassword) {
         if (String(newPassword).length < MIN_PASSWORD_LENGTH) {

@@ -12,6 +12,7 @@ import {
     Building2,
     Users,
     ShieldCheck,
+    Barcode,
 } from 'lucide-react';
 import { useOrganizacion } from '../../hooks/useOrganizacion';
 import { Sidebar } from '../../components/layout/Sidebar';
@@ -30,6 +31,7 @@ import { EstadisticasPage } from './estadisticas';
 import { ReportesPage } from './reportes';
 import { HistorialCajaPage } from './historial-caja';
 import { AccesosPage } from './accesos';
+import { EscanerPage } from './escaner';
 
 const NAV_ITEMS = [
     { href: '/admin', end: true, label: 'Resumen', icon: LayoutDashboard },
@@ -38,6 +40,7 @@ const NAV_ITEMS = [
     { href: '/admin/estadisticas', label: 'Estadísticas', icon: BarChart3 },
     { href: '/admin/notas',        label: 'Notas', icon: StickyNote },
     { href: '/admin/articulos',    label: 'Artículos', icon: Package },
+    { href: '/admin/escaner',      label: 'Ingreso por escáner', icon: Barcode },
     { href: '/admin/compras',      label: 'Compras', icon: Truck },
     { href: '/admin/cajas',        label: 'Cajas', icon: Banknote },
     { href: '/admin/sucursales',   label: 'Sucursales', icon: Building2 },
@@ -82,6 +85,7 @@ export default function AdminArea() {
                 <Route path="operarios" element={<EmpleadosPage />} />
                 <Route path="accesos" element={<AccesosPage />} />
                 <Route path="articulos" element={<ProductosPage />} />
+                <Route path="escaner" element={<EscanerPage />} />
                 <Route path="compras" element={<ComprasPage />} />
                 <Route path="cajas" element={<HistorialCajaPage />} />
                 <Route path="*" element={<Navigate to="/admin" replace />} />

@@ -9,7 +9,7 @@ SaaS multi-empresa con **plan gratuito y planes pagos**. Cada empresa tiene due�
 
 ### Cómo funciona hoy
 
-- El **propietario** (dueño) crea su empresa (organización), sus **sucursales** y sus **operarios**. Su login con **Clerk** todavía no está integrado: el server monta `devAuth`, que entra siempre como el dueño de la empresa demo.
+- El **propietario** (dueño) crea su empresa (organización), sus **sucursales** y sus **operarios**. En el server, la API del dueño ya exige una sesión de **Clerk** (sin token válido responde 401). Solo en local, con `NODE_ENV=development` y `CLERK_SECRET_KEY` vacía, se monta `devAuth`, que entra siempre como el dueño de la empresa demo. El login de Clerk en el front todavía no está integrado.
 - Cada **operario** loguea SIN Clerk (código de empresa + usuario + clave, JWT propio). Si tiene una sola sucursal asignada entra directo; si tiene varias, elige con cuál operar.
 - El operario **abre la caja** de su sucursal y registra **ventas con baja de stock** (tickets internos con modelo AFIP-ready).
 - El **stock** es por sucursal: catálogo de artículos con código, código de barras y precio de venta a nivel empresa; existencias y costo por sucursal.
@@ -47,7 +47,7 @@ La **v1 cubre lo del plan Esencial**; la IA y el cobro quedan para después. Sin
 | Base de datos | MongoDB Atlas (Mongoose) — multi-tenant por `orgId` |
 | Backend | Node.js + Express 5 (JavaScript, CommonJS), rutas → controllers → services → models |
 | Frontend | React 19 + Vite + Tailwind v4 + shadcn/ui + Zustand + React Router 7 |
-| Auth propietario | Clerk (en integración: hoy el panel del dueño usa `devAuth`, ver [Puesta en marcha](#puesta-en-marcha)) |
+| Auth propietario | Clerk (back listo; en local sin clave usa `devAuth`, ver [Puesta en marcha](#puesta-en-marcha)) |
 | Auth operario | JWT propio (bcrypt + jsonwebtoken) |
 
 ## Estructura
@@ -57,7 +57,7 @@ La **v1 cubre lo del plan Esencial**; la IA y el cobro quedan para después. Sin
 │   └── src/
 │       ├── index.js / app.js     arranque y montaje de rutas Express
 │       ├── config/               db (Atlas o memoria en dev), constantes
-│       ├── middlewares/          devAuth / ownerAuth (dueño), operatorAuth (JWT),
+│       ├── middlewares/          auth (elige ownerAuth de Clerk o devAuth), operatorAuth (JWT),
 │       │                         hybridAuth, checkAccess, errores
 │       ├── routes/               una por recurso (auth, branches, users, articles,
 │       │                         purchases, pos, stats, ...)
@@ -130,7 +130,7 @@ Con `MONGODB_URI` vacía, el server levanta un **MongoDB en memoria** con datos 
 | `DEMO01` | `maria` | `1234` | Centro y Norte (elige con cuál operar) |
 
 3. Abrí la caja y hacé una venta de prueba en `/pos`.
-4. El panel del dueño está en `http://localhost:5174/admin`. Por ahora **no pide login de Clerk**: el server usa `devAuth`, que entra siempre como el dueño de la empresa demo (`DEMO01`). Por eso necesita que los datos demo estén cargados.
+4. El panel del dueño está en `http://localhost:5174/admin`. Con `NODE_ENV=development` y `CLERK_SECRET_KEY` vacía **no pide login de Clerk**: el server usa `devAuth`, que entra siempre como el dueño de la empresa demo (`DEMO01`). Por eso necesita que los datos demo estén cargados. Para probar un segundo dueño en local, mandá el header `X-Dev-Owner-Email: alguien@mail.com`: entra como otro usuario con ese email, y si la empresa lo invitó queda como co-dueño al llamar a `GET /api/organizations/me`. Si completás `CLERK_SECRET_KEY` (o `NODE_ENV` no es `development`), el panel exige una sesión de Clerk.
 
 ### Usar MongoDB Atlas en vez de la base en memoria
 
@@ -160,7 +160,7 @@ La integración de Clerk está en desarrollo, así que **podés dejar `CLERK_SEC
 | `server/.env` | `CORS_ORIGIN` | no | Origen(es) permitidos del front, separados por coma. Vacío = cualquiera |
 | `server/.env` | `MONGODB_URI` | solo en producción | URI de Atlas. Vacía en desarrollo = base en memoria con datos demo |
 | `server/.env` | `JWT_SECRET` | **sí** | Firma los tokens de los operarios |
-| `server/.env` | `CLERK_SECRET_KEY` | aún no | Verifica la sesión del dueño (Clerk) |
+| `server/.env` | `CLERK_SECRET_KEY` | solo en producción | Verifica la sesión del dueño (Clerk). Vacía en desarrollo = `devAuth` |
 | `client/.env` | `VITE_API_URL` | no (`http://localhost:4000`) | URL de la API |
 | `client/.env` | `VITE_CLERK_PUBLISHABLE_KEY` | aún no | Clave pública de Clerk |
 
@@ -173,6 +173,7 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | `npm run dev:server` | API en modo desarrollo (reinicia al cambiar código) |
 | `npm run dev:client` | Front con Vite en el puerto 5174 |
 | `npm run seed` | Carga los datos demo en la base de `MONGODB_URI` |
+| `npm run plan -w server -- <email\|clerkUserId> <gratuito\|esencial\|plus>` | Cambia a mano el plan de un dueño (hasta que haya cobro) |
 | `npm run seed:reset` | Borra la empresa `DEMO01` con todos sus datos y la vuelve a crear (no toca otras empresas) |
 | `npm test` | Corre los tests del server con una base en memoria (la primera vez baja el binario de MongoDB; no toca Atlas ni tu `.env`) |
 | `npm run build` | Build de producción del front |
@@ -195,7 +196,7 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | Prefijo | Auth | Contenido |
 |---|---|---|
 | `POST /api/auth/operator/login` | pública | login operario (código empresa + usuario + clave, con selección de sucursal) |
-| `/api/organizations` | dueño | `GET /me`, `POST /bootstrap` (onboarding) |
+| `/api/organizations` | dueño | `GET /me` (acepta invitaciones de co-dueño y devuelve la empresa elegida + la lista de empresas del dueño), `POST /bootstrap` (crear empresa), `GET /plan` (plan y uso de cada límite), `GET /owners`, `POST /owners/invitations` `{ email }`, `DELETE /owners/invitations/:id`, `DELETE /owners/:clerkUserId` (no se puede quitar al último dueño) |
 | `/api/branches` | dueño u operario con acceso (pasará a permisos por rol) | CRUD de sucursales |
 | `/api/users` | dueño u operario con acceso | CRUD de operarios + asignación de sucursales + reset de clave |
 | `/api/articles` | dueño u operario con acceso | CRUD de catálogo (+ stock por sucursal con `?branchId`) |
@@ -212,6 +213,8 @@ Reglas de negocio clave:
 | Margen | Cada ítem vendido guarda `costAtSale` (costo promedio al momento): el margen es exacto aunque los costos cambien | Sin cambios |
 | Cierre de caja | Esperado = apertura + ventas en efectivo; el sobrante/faltante va al libro diario | Esperado = apertura + ventas en efectivo + ingresos − retiros − pagos a proveedores |
 | Transacciones | Venta, compra y cierre de caja: se aplica todo o nada | Sin cambios |
+| Dueños | Varios por empresa (`owners`), se invitan por email y entran con Clerk con ese email verificado. Si un dueño tiene varias empresas, el front manda la elegida en el header `X-Org-Id` (solo puede elegir entre las suyas; sin elegir, la API responde 409 `ORG_SELECTION_REQUIRED`) | Sin cambios |
+| Planes | Plan por dueño (colección `accounts`; sin cuenta = gratuito). En una empresa con varios dueños rige el plan del que la creó. El gratuito permite 1 empresa, 1 sucursal, 25 productos y 2 operarios activos: pasado el límite la API responde 403 `PLAN_LIMIT` con `details.upgradeRequired`. `GET /api/organizations/plan` devuelve plan y uso | Cobro después de la v1 |
 | Permisos | Lista `permissions` por operario | Roles armados por el dueño con un catálogo fijo de permisos |
 | Venta | Un solo `paymentMethod`, sin anulación ni descuentos | Anulación, devolución, descuentos y pago mixto; no se vende sin stock |
 
@@ -233,4 +236,4 @@ El trabajo está repartido en **37 tarjetas en cinco fases**, en el tablero de T
 
 ## Documentación
 
-Ver [`docs/README.md`](docs/README.md): índice de la documentación técnica y de las decisiones del proyecto.
+Ver [`docs/README.md`](docs/README.md): índice de la documentación técnica y de las decisiones del proyecto.

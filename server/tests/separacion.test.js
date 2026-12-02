@@ -222,4 +222,4 @@ describe('Separación entre empresas', () => {
 
     // Sucursales, operarios, categorías, proveedores, notas y accesos (tarjeta 1.3):
     // sus tests de separación entre empresas están en administracion.test.js.
-});
+});

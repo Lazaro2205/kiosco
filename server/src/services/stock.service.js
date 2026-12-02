@@ -1,5 +1,6 @@
 const { BranchStock } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { requireOrgId } = require('../utils/orgScope');
 
 // Lógica de existencias por sucursal y costeo promedio ponderado.
 // Se usa desde compras (suma) y ventas (resta); nunca desde los controllers.
@@ -79,4 +80,28 @@ const setStockManual = async (orgId, branchId, articleId, quantity) => {
     return stock;
 };
 
-module.exports = { addStockFromPurchase, removeStockForSale, setStockManual };
+/**
+ * Suma (o resta) unidades al stock de un artículo en una sucursal, sin compra.
+ * Usa $inc: la operación es atómica, así que no pisa ventas que se estén
+ * registrando al mismo tiempo en la caja (a diferencia de setStockManual,
+ * que fija un valor absoluto).
+ * @param {string} orgId Empresa (del token).
+ * @param {string} branchId
+ * @param {string} articleId
+ * @param {number} quantity Unidades a sumar (entero, puede ser negativo).
+ * @returns {Promise<Object>} El BranchStock actualizado.
+ */
+const incrementStockManual = async (orgId, branchId, articleId, quantity) => {
+    requireOrgId(orgId);
+    const qty = Number(quantity);
+    if (!Number.isInteger(qty) || qty === 0) {
+        throw new AppError(400, 'La cantidad a sumar debe ser un número entero distinto de cero');
+    }
+    return BranchStock.findOneAndUpdate(
+        { orgId, branchId, articleId },
+        { $inc: { quantity: qty }, $setOnInsert: { avgCost: 0 } },
+        { new: true, upsert: true }
+    );
+};
+
+module.exports = { addStockFromPurchase, removeStockForSale, setStockManual, incrementStockManual };
