@@ -8,6 +8,7 @@ module.exports = {
     User: require('./user'),
     Article: require('./article'),
     BranchStock: require('./branchStock'),
+    StockMovement: require('./stockMovement'),
     CashSession: require('./cashSession'),
     Sale: require('./sale'),
     Supplier: require('./supplier'),

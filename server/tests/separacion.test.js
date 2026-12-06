@@ -11,6 +11,7 @@ const { crearEmpresa } = require('./helpers/empresa');
 const { Article } = require('../src/models');
 const articleService = require('../src/services/article.service');
 const purchaseService = require('../src/services/purchase.service');
+const stockService = require('../src/services/stock.service');
 const saleService = require('../src/services/sale.service');
 const cashService = require('../src/services/cash.service');
 const statsService = require('../src/services/stats.service');
@@ -171,6 +172,35 @@ describe('Separación entre empresas', () => {
                 { status: 409, code: 'NO_OPEN_CASH' }
             );
             assert.ok(await cashService.getOpenCash(B.orgId, B.branch._id));
+        });
+    });
+
+    describe('historial de stock', () => {
+        const ajusteDeA = (articulo, sucursal) => stockService.setStockManual(A.orgId, {
+            branchId: sucursal._id, articleId: articulo._id, quantity: 1, by: 'test'
+        });
+
+        it('A no puede ajustar ni dar de baja stock de un artículo de B', async () => {
+            await assert.rejects(ajusteDeA(B.articles.coca, A.branch), { status: 404 });
+            await assert.rejects(
+                stockService.incrementStockManual(A.orgId, {
+                    branchId: A.branch._id, articleId: B.articles.coca._id, quantity: -1, by: 'test'
+                }),
+                { status: 404 }
+            );
+        });
+
+        it('A no puede ajustar stock en una sucursal de B', async () => {
+            await assert.rejects(ajusteDeA(A.articles.coca, B.branch), { status: 400, message: /Sucursal/ });
+        });
+
+        it('el historial de A solo trae movimientos de A', async () => {
+            const { items, total } = await stockService.getStockMovements(A.orgId, { limit: 200 });
+            assert.ok(total > 0);
+            assert.ok(soloDe(items, A.orgId));
+            assert.ok(items.every((m) => m.article.name.endsWith('EMPA')));
+            assert.equal((await stockService.getStockMovements(A.orgId, { branchId: String(B.branch._id) })).total, 0);
+            assert.equal((await stockService.getStockMovements(A.orgId, { articleId: String(B.articles.coca._id) })).total, 0);
         });
     });
 

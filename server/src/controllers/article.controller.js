@@ -1,8 +1,9 @@
 const {
     getAllArticles, getArticlesForBranch, createArticle, updateArticle, deactivateArticle
 } = require('../services/article.service');
-const { setStockManual, incrementStockManual } = require('../services/stock.service');
+const { setStockManual, incrementStockManual, getStockMovements } = require('../services/stock.service');
 const { respondError } = require('../utils/logger');
+const { actorDesdeRequest } = require('../utils/actor');
 
 // Capa HTTP fina: traduce request <-> article.service. Sin lógica de negocio acá.
 
@@ -69,19 +70,32 @@ const deactivate = async (req, res) => {
 
 const setStock = async (req, res) => {
     try {
-        const { branchId, quantity, increment } = req.body;
+        const { branchId, quantity, increment, reason } = req.body;
         if (!branchId || (quantity === undefined && increment === undefined)) {
             return res.status(400).json({ success: false, message: 'Faltan branchId y quantity (o increment)' });
         }
-        // increment: suma unidades de forma atómica (ingreso por escáner).
-        // quantity: fija el stock a un valor exacto (ajuste desde Artículos).
+        // increment: suma (o resta, si es negativo) unidades de forma atómica
+        // (ingreso por escáner, baja). quantity: fija el stock a un valor
+        // exacto (ajuste desde Artículos). Los dos dejan un movimiento en el
+        // historial con el motivo (reason) y quién lo hizo.
+        const datos = { branchId, articleId: req.params.id, reason, by: actorDesdeRequest(req) };
         const data = increment !== undefined
-            ? await incrementStockManual(req.orgId, branchId, req.params.id, increment)
-            : await setStockManual(req.orgId, branchId, req.params.id, quantity);
+            ? await incrementStockManual(req.orgId, { ...datos, quantity: increment })
+            : await setStockManual(req.orgId, { ...datos, quantity });
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'articles.setStock' });
     }
 };
 
-module.exports = { getAll, getForOperator, create, update, deactivate, setStock };
+// Historial de stock (tarjeta 3.1). Filtros: ?branchId&articleId&type&from&to&page&limit
+const getMovements = async (req, res) => {
+    try {
+        const { items, total, page, limit, totalPages } = await getStockMovements(req.orgId, req.query);
+        res.json({ success: true, data: items, pagination: { page, limit, total, totalPages } });
+    } catch (error) {
+        respondError(res, error, { context: 'articles.getMovements' });
+    }
+};
+
+module.exports = { getAll, getForOperator, create, update, deactivate, setStock, getMovements };

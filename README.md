@@ -200,6 +200,7 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | `/api/branches` | dueño u operario con acceso (pasará a permisos por rol) | CRUD de sucursales |
 | `/api/users` | dueño u operario con acceso | CRUD de operarios + asignación de sucursales + reset de clave |
 | `/api/articles` | dueño u operario con acceso | CRUD de catálogo (+ stock por sucursal con `?branchId`) |
+| `/api/articles/stock-movements` | dueño u operario con acceso | Historial de stock (`?branchId&articleId&type&from&to&page&limit`) |
 | `/api/purchases` | dueño u operario con acceso | registrar/listar compras (actualiza stock y costo promedio) |
 | `/api/stats` | dueño u operario con acceso | `GET /summary` (balance + margen bruto), `GET /movements` (libro diario) |
 | `/api/pos/*` | JWT operario | catálogo con stock, caja (abrir/cerrar), ventas |

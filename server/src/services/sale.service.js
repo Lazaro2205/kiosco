@@ -32,6 +32,11 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
         throw new AppError(400, 'La venta debe incluir al menos un artículo');
     }
 
+    // El id de la venta se genera antes, para que cada movimiento de stock la
+    // referencie.
+    const saleId = new mongoose.Types.ObjectId();
+    const actor = { kind: 'operator', id: String(operator.userId), name: operator.name };
+
     const session = await mongoose.startSession();
     try {
         let venta;
@@ -59,7 +64,7 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
 
                 const costAtSale = await removeStockForSale(orgId, {
                     branchId: operator.branchId,
-                    articleId: art._id, quantity: qty
+                    articleId: art._id, quantity: qty, saleId, by: actor
                 }, session);
 
                 saleItems.push({
@@ -73,7 +78,7 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
             const number = await Counter.next(orgId, 'sale', session);
 
             [venta] = await Sale.create([{
-                orgId, branchId: operator.branchId,
+                _id: saleId, orgId, branchId: operator.branchId,
                 cashSessionId: caja._id, operatorId: operator.userId,
                 number, items: saleItems, total, paymentMethod
             }], { session });

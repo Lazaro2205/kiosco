@@ -3,6 +3,7 @@ const { Purchase, Supplier, Article, Category, LedgerEntry, Branch } = require('
 const { addStockFromPurchase } = require('./stock.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS } = require('../config/constants');
+const { normalizarActor } = require('../utils/actor');
 
 // Compras de mercadería que registra el propietario.
 // Todas las funciones reciben orgId primero.
@@ -16,7 +17,8 @@ const { PAYMENT_METHODS } = require('../config/constants');
  * costo promedio ponderado de cada artículo y asienta el egreso en el
  * libro diario. Todo dentro de una transacción (o entra todo, o nada).
  * @param {string} orgId Empresa.
- * @param {string} createdBy ID de quien registra la compra (dueño u operario).
+ * @param {Object|string} createdBy Quién registra la compra: un actor
+ *        { kind, id, name } (ver utils/actor.js) o un texto (ej. 'seed').
  * @param {Object} data Datos de la compra: { branchId, supplierId, supplierName, notes, items, paymentMethod }.
  * @returns {Promise<Object>} La compra creada.
  * @throws {Error} 400 si faltan datos, el método de pago es inválido, la
@@ -45,6 +47,11 @@ const createPurchase = async (orgId, createdBy, { branchId, supplierId, supplier
         supplierName = proveedor.name;
     }
 
+    const actor = normalizarActor(createdBy);
+    // El id de la compra se genera antes, para que cada movimiento de stock
+    // la referencie.
+    const purchaseId = new mongoose.Types.ObjectId();
+
     const session = await mongoose.startSession();
     try {
         let compra;
@@ -69,7 +76,7 @@ const createPurchase = async (orgId, createdBy, { branchId, supplierId, supplier
                 if (!Number.isFinite(unitCost) || unitCost < 0) throw new AppError(400, 'Costo inválido');
 
                 await addStockFromPurchase(orgId, {
-                    branchId, articleId: art._id, quantity: qty, unitCost
+                    branchId, articleId: art._id, quantity: qty, unitCost, purchaseId, by: actor
                 }, session);
 
                 const reqVto = art.categoryId ? catReqVto.get(art.categoryId.toString()) : false;
@@ -91,8 +98,8 @@ const createPurchase = async (orgId, createdBy, { branchId, supplierId, supplier
             total = Math.round(total * 100) / 100;
 
             [compra] = await Purchase.create([{
-                orgId, branchId, supplierId, supplierName, notes,
-                items: purchaseItems, total, paymentMethod, createdBy
+                _id: purchaseId, orgId, branchId, supplierId, supplierName, notes,
+                items: purchaseItems, total, paymentMethod, createdBy: actor.id
             }], { session });
 
             await LedgerEntry.create([{

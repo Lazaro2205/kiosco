@@ -6,6 +6,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Historial de stock: colección `stockmovements`. Cada cambio de existencias deja un movimiento en la misma transacción (compra, venta, ajuste, ingreso manual o baja), con cantidad, stock resultante, costo, motivo, quién lo hizo y la compra o venta de origen. Se consulta con `GET /api/articles/stock-movements`, con filtros por sucursal, artículo, tipo y fechas (3.1).
 - Una sola base de datos para todas las empresas, aisladas por `orgId` (decisión 1). `utils/orgScope.js` corta con error si un service se llama sin `orgId` (1.3).
 - Tests con `node:test` y `mongodb-memory-server`, que corren con `npm test` sin tocar Atlas: reglas de venta, caja y compra, fechas en hora de Argentina, y separación entre dos empresas por módulo, incluidos usuarios, accesos, sucursales, categorías, proveedores y notas (1.3 y 1.5).
 - `config/memoryDb.js`: MongoDB en memoria con replica set, para desarrollar sin Atlas y para los tests (1.5).
@@ -17,12 +18,14 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Cambiado
 
+- El ajuste manual de stock (`PATCH /api/articles/:id/stock`) acepta un `reason` (motivo). Si falta en un ajuste o una baja, queda "sin motivo" en el historial. Un `increment` negativo es una baja y no puede dejar el stock en negativo (3.1).
 - Todos los modelos tienen `orgId` obligatorio y sus índices únicos incluyen la empresa: dos empresas pueden repetir código de artículo, código de barras, usuario o nombre de sucursal. La categoría de un artículo se guarda por id (1.1).
 - Todos los services reciben `orgId` como primer parámetro y lo usan en cada consulta; los controllers lo toman de `req.orgId`, que sale del token (1.2 y 1.3).
 - El día y el mes de los reportes y de "ventas del día" se calculan en la zona horaria `America/Argentina/Cordoba`, sin depender de la del servidor (1.10).
 
 ### Corregido
 
+- El ajuste manual de stock ya no pisa la cantidad sin registro, valida que la cantidad sea un entero válido y que el artículo y la sucursal sean de la empresa (3.1).
 - El asiento de una venta queda ligado a su caja, así que los movimientos de caja muestran sus ventas (1.10).
 - Aislamiento entre empresas en usuarios, accesos, sucursales, categorías, proveedores y notas (1.3):
   - un dueño no puede cambiar los permisos de un operario de otra empresa ni asignarle sucursales de otra;
