@@ -8,20 +8,42 @@ class AppError extends Error {
     }
 }
 
+// Traduce cualquier error al { status, message, code } que ve el cliente. Lo
+// usan el handler central y respondError (utils/logger.js), así los dos
+// clasifican igual:
+//   - AppError         -> su status y mensaje (error de negocio).
+//   - CastError        -> 400: Mongoose no pudo convertir un valor (por
+//                         ejemplo un id mal formado en la URL) al tipo del
+//                         campo. Es un dato inválido del cliente, no un fallo
+//                         del servidor. El mensaje no expone el modelo ni el
+//                         valor recibido.
+//   - clave duplicada de Mongo (11000) -> 409.
+//   - cualquier otro error -> 500 sin detalles internos.
+function classifyError(error) {
+    if (error instanceof AppError) {
+        return { status: error.status, message: error.message, code: error.code };
+    }
+    if (error && error.name === 'CastError') {
+        return {
+            status: 400,
+            message: error.kind === 'ObjectId' ? 'Identificador inválido' : 'Valor inválido'
+        };
+    }
+    if (error && error.code === 11000) {
+        return { status: 409, message: 'Ya existe un registro con esos datos' };
+    }
+    return { status: 500, message: 'Error interno del servidor' };
+}
+
 function notFound(req, res) {
     res.status(404).json({ success: false, message: 'Ruta no encontrada' });
 }
 
 // eslint-disable-next-line no-unused-vars
 function errorHandler(err, req, res, next) {
-    if (err instanceof AppError) {
-        return res.status(err.status).json({ success: false, message: err.message, code: err.code });
-    }
-    if (err.code === 11000) {  // clave duplicada de Mongo
-        return res.status(409).json({ success: false, message: 'Ya existe un registro con esos datos' });
-    }
-    console.error('❌ Error no manejado:', err);
-    res.status(500).json({ success: false, message: 'Error interno del servidor' });
+    const { status, message, code } = classifyError(err);
+    if (status >= 500) console.error('❌ Error no manejado:', err);
+    res.status(status).json({ success: false, message, code });
 }
 
-module.exports = { AppError, notFound, errorHandler };
+module.exports = { AppError, classifyError, notFound, errorHandler };

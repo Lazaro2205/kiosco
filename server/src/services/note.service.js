@@ -2,6 +2,15 @@ const { LedgerEntry, Note, Supplier } = require('../models');
 const { AppError } = require('../middlewares/error');
 const { requireOrgId } = require('../utils/orgScope');
 
+// Las notas las crea un OPERARIO (decisión 6: el empleado le avisa al dueño).
+// La nota guarda su sucursal y su autor, y el dueño no tiene ninguno de los
+// dos: sin esta guarda, un POST /api/notes del dueño rompía con un 500.
+const exigirOperario = (operator) => {
+    if (!operator || !operator.userId || !operator.branchId) {
+        throw new AppError(403, 'Las notas las crean los operarios; el dueño las recibe y gestiona desde el panel');
+    }
+};
+
 const VALID_TYPES = ['compra', 'mantenimiento', 'reporte', 'otro'];
 const VALID_STATUS = ['pendiente', 'revision', 'aprobada', 'cerrada', 'rechazada'];
 
@@ -22,6 +31,7 @@ const VALID_STATUS = ['pendiente', 'revision', 'aprobada', 'cerrada', 'rechazada
  */
 const createNote = async (orgId, operator, payload) => {
     requireOrgId(orgId);
+    exigirOperario(operator);
     const { type, title, description, supplierId, paymentMethod, items = [] } = payload || {};
     let { supplierName } = payload || {};
 
@@ -97,6 +107,7 @@ const getAllNotes = async (orgId, { branchId } = {}) => {
  */
 const getNotesByOperator = async (orgId, operator) => {
     requireOrgId(orgId);
+    exigirOperario(operator);
     return Note.find({ orgId, branchId: operator.branchId, createdBy: operator.userId })
         .sort({ createdAt: -1 })
         .populate('createdBy', 'name username');

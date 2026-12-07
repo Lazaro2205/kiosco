@@ -15,7 +15,8 @@ const router = express.Router();
 // Catálogo con existencias de MI sucursal (para la grilla del punto de venta).
 router.get('/articles', getForOperator);
 
-// Estado y operación de la caja de mi sucursal.
+// Estado y operación de la caja de mi sucursal. En las rutas que todavía traen
+// :branchId, el valor de la URL se ignora: se usa la sucursal del token.
 router.get('/cash', getOpen);
 router.post('/cash/open', open);
 router.post('/cash/close', close);

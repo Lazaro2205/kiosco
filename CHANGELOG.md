@@ -30,6 +30,11 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
   - dar de baja una sucursal solo desasigna a los operarios de la misma empresa;
   - las notas, su proveedor y su asiento contable se buscan solo dentro de la empresa.
 - Los tests descargan el binario de MongoDB una sola vez antes de arrancar, para que no se pisen entre sí (1.5).
+- Un operario desactivado o borrado ya no puede seguir operando con un token vigente: `operatorAuth` consulta al usuario en cada request y responde 401 (1.11).
+- Un id mal formado da 400 con el mensaje "Identificador inválido" en lugar de 500. `respondError` y el handler central clasifican los errores con la misma función, `classifyError` (1.11).
+- Las rutas de `/api/pos` usan siempre la sucursal del token: el `:branchId` de la URL en `cash/last-session` y `sales/recent` se ignora, así un operario no puede mirar la caja ni las ventas de otra sucursal (1.11).
+- `POST /api/notes` y `GET /api/notes/mine` hechos por el dueño responden 403 en vez de 500: las notas las crean los operarios (1.11).
+- `checkAccess` busca al operario dentro de su empresa (1.11).
 
 ### Eliminado
 
