@@ -1,4 +1,4 @@
-const { createPurchase, getAllPurchases } = require('../services/purchase.service');
+const { createPurchase, confirmPurchase, getAllPurchases } = require('../services/purchase.service');
 const { actorDesdeRequest } = require('../utils/actor');
 const { respondError } = require('../utils/logger');
 
@@ -6,7 +6,9 @@ const { respondError } = require('../utils/logger');
 
 const getAll = async (req, res) => {
     try {
-        const data = await getAllPurchases(req.orgId, { branchId: req.query.branchId });
+        const data = await getAllPurchases(req.orgId, {
+            branchId: req.query.branchId, status: req.query.status
+        });
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'purchases.getAll' });
@@ -24,4 +26,14 @@ const create = async (req, res) => {
     }
 };
 
-module.exports = { getAll, create };
+// Confirma una compra en revisión (tarjeta 3.2). Body: { note, items? }
+const confirm = async (req, res) => {
+    try {
+        const data = await confirmPurchase(req.orgId, actorDesdeRequest(req), req.params.id, req.body);
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'purchases.confirm', inputs: req.body });
+    }
+};
+
+module.exports = { getAll, create, confirm };

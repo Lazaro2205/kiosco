@@ -13,18 +13,24 @@ const PLANS = {
             organizations: 1,   // empresas en las que puede ser dueño
             branches: 1,        // sucursales activas por empresa
             articles: 25,       // productos activos por empresa
-            operators: 2        // operarios activos por empresa (propuesta)
+            operators: 2        // operarios activos por empresa (confirmado 09/12/2026)
+        },
+        // Funciones que el plan incluye o no (además de los límites).
+        funciones: {
+            avisosStock: false  // stock mínimo: marca, filtro, faltantes y aviso (tarjeta 3.2)
         }
     },
     esencial: {
         nombre: 'Esencial',
         precio: 19999,
-        limites: { organizations: null, branches: null, articles: null, operators: null }
+        limites: { organizations: null, branches: null, articles: null, operators: null },
+        funciones: { avisosStock: true }
     },
     plus: {
         nombre: 'Plus',
         precio: 29999,
-        limites: { organizations: null, branches: null, articles: null, operators: null }
+        limites: { organizations: null, branches: null, articles: null, operators: null },
+        funciones: { avisosStock: true }
     }
 };
 

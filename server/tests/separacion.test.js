@@ -204,6 +204,52 @@ describe('Separación entre empresas', () => {
         });
     });
 
+    describe('ingreso rápido, compras en revisión y stock mínimo', () => {
+        let ingresoDeB;
+        before(async () => {
+            ({ movement: ingresoDeB } = await stockService.quickEntry(B.orgId, {
+                branchId: B.branch._id, articleId: B.articles.coca._id, quantity: 2, by: 'test'
+            }));
+        });
+
+        it('A no puede hacer un ingreso rápido de un artículo de B', async () => {
+            await assert.rejects(
+                stockService.quickEntry(A.orgId, { branchId: A.branch._id, articleId: B.articles.coca._id, quantity: 1, by: 'test' }),
+                { status: 404 }
+            );
+        });
+
+        it('A no puede vincular a su compra un ingreso rápido de B', async () => {
+            await assert.rejects(
+                purchaseService.createPurchase(A.orgId, 'test', {
+                    branchId: A.branch._id, paymentMethod: 'efectivo',
+                    items: [{ articleId: A.articles.coca._id, quantity: 2, unitCost: 1000, quickEntryIds: [ingresoDeB._id] }]
+                }),
+                { status: 400, message: /inexistente/ }
+            );
+        });
+
+        it('A no ve ni confirma las compras en revisión de B', async () => {
+            const compraDeB = await purchaseService.createPurchase(B.orgId, 'test', {
+                branchId: B.branch._id, paymentMethod: 'efectivo', review: { reason: 'Precio dudoso' },
+                items: [{ articleId: B.articles.alfajor._id, quantity: 1, unitCost: 1 }]
+            });
+            assert.equal((await purchaseService.getAllPurchases(A.orgId, { status: 'en_revision' })).length, 0);
+            await assert.rejects(
+                purchaseService.confirmPurchase(A.orgId, 'test', compraDeB._id, { note: 'intento' }),
+                { status: 404 }
+            );
+        });
+
+        it('A no ve los faltantes de una sucursal de B ni le pone mínimos', async () => {
+            await assert.rejects(stockService.getLowStock(A.orgId, B.branch._id), { status: 400 });
+            await assert.rejects(
+                stockService.setMinStock(A.orgId, { branchId: A.branch._id, articleId: B.articles.coca._id, minStock: 3 }),
+                { status: 404 }
+            );
+        });
+    });
+
     describe('estadísticas', () => {
         it('el resumen de A solo suma movimientos de A', async () => {
             const resumen = await statsService.getSummary(A.orgId);

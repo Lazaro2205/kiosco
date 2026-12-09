@@ -6,6 +6,10 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Ingreso rápido desde la caja: `POST /api/pos/stock/quick-entry` carga mercadería que llegó sin estar en el sistema. El costo es opcional; sin costo, las unidades quedan con costo pendiente y no entran en el costo promedio. Con la caja abierta queda ligado al turno. Exige el acceso provisorio `stock_ingreso_rapido` (3.2).
+- Compras que cubren ingresos rápidos (`quickEntryIds` en cada ítem): esas unidades no se vuelven a sumar, solo reciben el costo (3.2).
+- Compras en revisión: una compra queda apartada, sin tocar stock, costos ni contabilidad, si trae menos unidades que los ingresos rápidos que cubre o si se la marca a mano (`review: { reason }`). Se listan con `GET /api/purchases?status=en_revision` y se confirman con `POST /api/purchases/:id/confirm` y una nota (3.2).
+- Stock mínimo por artículo y sucursal (`minStock` en `PATCH /api/articles/:id/stock`). En planes pagos: marca `lowStock` en el catálogo, filtro `?lowStock=true`, lista de faltantes en `GET /api/articles/low-stock` y aviso `lowStockWarnings` en la venta. Nunca bloquea la venta (3.2).
 - Historial de stock: colección `stockmovements`. Cada cambio de existencias deja un movimiento en la misma transacción (compra, venta, ajuste, ingreso manual o baja), con cantidad, stock resultante, costo, motivo, quién lo hizo y la compra o venta de origen. Se consulta con `GET /api/articles/stock-movements`, con filtros por sucursal, artículo, tipo y fechas (3.1).
 - Una sola base de datos para todas las empresas, aisladas por `orgId` (decisión 1). `utils/orgScope.js` corta con error si un service se llama sin `orgId` (1.3).
 - Tests con `node:test` y `mongodb-memory-server`, que corren con `npm test` sin tocar Atlas: reglas de venta, caja y compra, fechas en hora de Argentina, y separación entre dos empresas por módulo, incluidos usuarios, accesos, sucursales, categorías, proveedores y notas (1.3 y 1.5).
@@ -18,6 +22,8 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Cambiado
 
+- El ingreso manual de stock con `increment` positivo exige `unitCost` y recalcula el costo promedio (3.2).
+- El error de venta sin stock dice qué artículo falta, cuántos quedan y si el operario puede hacer un ingreso rápido (`details`). Los ítems vendidos mientras había unidades con costo pendiente quedan con `costPending: true` (3.2).
 - El ajuste manual de stock (`PATCH /api/articles/:id/stock`) acepta un `reason` (motivo). Si falta en un ajuste o una baja, queda "sin motivo" en el historial. Un `increment` negativo es una baja y no puede dejar el stock en negativo (3.1).
 - Todos los modelos tienen `orgId` obligatorio y sus índices únicos incluyen la empresa: dos empresas pueden repetir código de artículo, código de barras, usuario o nombre de sucursal. La categoría de un artículo se guarda por id (1.1).
 - Todos los services reciben `orgId` como primer parámetro y lo usan en cada consulta; los controllers lo toman de `req.orgId`, que sale del token (1.2 y 1.3).

@@ -1,7 +1,9 @@
 const {
     getAllArticles, getArticlesForBranch, createArticle, updateArticle, deactivateArticle
 } = require('../services/article.service');
-const { setStockManual, incrementStockManual, getStockMovements } = require('../services/stock.service');
+const {
+    setStockManual, incrementStockManual, getStockMovements, setMinStock, getLowStock, quickEntry
+} = require('../services/stock.service');
 const { respondError } = require('../utils/logger');
 const { actorDesdeRequest } = require('../utils/actor');
 
@@ -11,7 +13,9 @@ const getAll = async (req, res) => {
     try {
         const page = parseInt(req.query.page) || 1;
         const limit = parseInt(req.query.limit) || 10;
-        const result = await getAllArticles(req.orgId, req.query.branchId, page, limit);
+        const result = await getAllArticles(req.orgId, req.query.branchId, page, limit, {
+            lowStock: req.query.lowStock
+        });
         
         // Devolvemos los artículos en 'data' para no romper temporalmente
         // el frontend actual, e incluimos la metadata de paginación extra.
@@ -70,18 +74,26 @@ const deactivate = async (req, res) => {
 
 const setStock = async (req, res) => {
     try {
-        const { branchId, quantity, increment, reason } = req.body;
-        if (!branchId || (quantity === undefined && increment === undefined)) {
-            return res.status(400).json({ success: false, message: 'Faltan branchId y quantity (o increment)' });
+        const { branchId, quantity, increment, unitCost, reason, minStock } = req.body;
+        if (!branchId || (quantity === undefined && increment === undefined && minStock === undefined)) {
+            return res.status(400).json({ success: false, message: 'Faltan branchId y quantity, increment o minStock' });
         }
-        // increment: suma (o resta, si es negativo) unidades de forma atómica
+        // increment: suma (con unitCost obligatorio) o resta unidades
         // (ingreso por escáner, baja). quantity: fija el stock a un valor
         // exacto (ajuste desde Artículos). Los dos dejan un movimiento en el
         // historial con el motivo (reason) y quién lo hizo.
+        // minStock: guarda el stock mínimo (tarjeta 3.2); puede venir solo o
+        // junto con lo anterior.
         const datos = { branchId, articleId: req.params.id, reason, by: actorDesdeRequest(req) };
-        const data = increment !== undefined
-            ? await incrementStockManual(req.orgId, { ...datos, quantity: increment })
-            : await setStockManual(req.orgId, { ...datos, quantity });
+        let data;
+        if (increment !== undefined) {
+            data = await incrementStockManual(req.orgId, { ...datos, quantity: increment, unitCost });
+        } else if (quantity !== undefined) {
+            data = await setStockManual(req.orgId, { ...datos, quantity });
+        }
+        if (minStock !== undefined) {
+            data = await setMinStock(req.orgId, { branchId, articleId: req.params.id, minStock });
+        }
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'articles.setStock' });
@@ -98,4 +110,33 @@ const getMovements = async (req, res) => {
     }
 };
 
-module.exports = { getAll, getForOperator, create, update, deactivate, setStock, getMovements };
+// Lista de faltantes de una sucursal (tarjeta 3.2, planes pagos). ?branchId
+const getLowStockList = async (req, res) => {
+    try {
+        const data = await getLowStock(req.orgId, req.query.branchId);
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'articles.getLowStock' });
+    }
+};
+
+// Ingreso rápido desde la caja (tarjeta 3.2): el operario carga mercadería
+// que llegó sin estar en el sistema. La sucursal sale del token, nunca del body.
+// Body: { articleId, quantity, unitCost?, reason? }
+const quickEntryOperator = async (req, res) => {
+    try {
+        const { articleId, quantity, unitCost, reason } = req.body;
+        const data = await quickEntry(req.orgId, {
+            branchId: req.operator.branchId, articleId, quantity, unitCost, reason,
+            by: actorDesdeRequest(req)
+        });
+        res.status(201).json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'pos.quickEntry', inputs: req.body });
+    }
+};
+
+module.exports = {
+    getAll, getForOperator, create, update, deactivate, setStock, getMovements,
+    getLowStockList, quickEntryOperator
+};

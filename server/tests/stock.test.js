@@ -153,13 +153,26 @@ describe('Historial de stock', () => {
     });
 
     describe('ingreso manual y baja (sumar o restar)', () => {
-        it('sumar deja un "ingreso_manual"', async () => {
-            const stock = await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 5 }));
+        it('sumar deja un "ingreso_manual" con su costo, y recalcula el costo promedio', async () => {
+            // 10 Coca a $1000 + 5 a $1300 → 15 a $1100
+            const stock = await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 5, unitCost: 1300 }));
             assert.equal(stock.quantity, 15);
+            assert.equal(stock.avgCost, 1100);
             const [mov] = await movimientosDe(e.articles.coca, { type: 'ingreso_manual' });
             assert.equal(mov.quantity, 5);
             assert.equal(mov.stockAfter, 15);
+            assert.equal(mov.unitCost, 1300);
             assert.equal(mov.reason, undefined);
+        });
+
+        it('sumar sin costo por unidad se rechaza (decidido el 09/12)', async () => {
+            for (const unitCost of [undefined, '', null, -5, 'abc']) {
+                await assert.rejects(
+                    incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 5, unitCost })),
+                    { status: 400 }
+                );
+            }
+            assert.equal((await stockDe(e.articles.coca)).quantity, 10);
         });
 
         it('restar deja una "baja" con su costo, y sin motivo queda "Baja manual (sin motivo)"', async () => {
@@ -193,7 +206,7 @@ describe('Historial de stock', () => {
             await createSale(e.orgId, e.operator, {
                 items: [{ articleId: e.articles.coca._id, quantity: 3 }], paymentMethod: 'efectivo'
             });
-            await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 4 }));
+            await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 4, unitCost: 1000 }));
             await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: -1, reason: 'Rota' }));
             await setStockManual(e.orgId, datos(e.articles.coca, { quantity: 20, reason: 'Conteo' }));
             await createPurchase(e.orgId, DUENO, {
@@ -212,7 +225,7 @@ describe('Historial de stock', () => {
 
     describe('consulta del historial', () => {
         beforeEach(async () => {
-            await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 1 }));
+            await incrementStockManual(e.orgId, datos(e.articles.coca, { quantity: 1, unitCost: 1000 }));
             await incrementStockManual(e.orgId, datos(e.articles.alfajor, { quantity: -1, reason: 'Vencido' }));
         });
 

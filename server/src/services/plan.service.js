@@ -45,6 +45,31 @@ const getOrganizationPlan = async (orgId) => {
 };
 
 /**
+ * Si el plan que rige en la empresa incluye una función (ver `funciones` en
+ * config/plans.js), por ejemplo 'avisosStock'.
+ * @param {string} orgId
+ * @param {string} funcion
+ * @returns {Promise<boolean>}
+ */
+const orgTieneFuncion = async (orgId, funcion) => {
+    const plan = await getOrganizationPlan(orgId);
+    return Boolean(PLANS[plan]?.funciones?.[funcion]);
+};
+
+/**
+ * Corta con 403 PLAN_FEATURE si el plan de la empresa no incluye la función.
+ * @param {string} orgId
+ * @param {string} funcion
+ * @param {string} descripcion Qué se intentó usar, para el mensaje.
+ * @throws {Error} 403 PLAN_FEATURE.
+ */
+const assertOrgTieneFuncion = async (orgId, funcion, descripcion) => {
+    if (!(await orgTieneFuncion(orgId, funcion))) {
+        throw new AppError(403, `${descripcion} es una función de los planes pagos. Pasate a un plan pago para usarla.`, 'PLAN_FEATURE');
+    }
+};
+
+/**
  * Crea la cuenta del dueño si no existe (plan gratuito) y completa su email.
  * Se llama al entrar (GET /api/organizations/me).
  * @param {string} clerkUserId
@@ -173,6 +198,8 @@ const getPlanUsage = async (orgId, clerkUserId) => {
 module.exports = {
     getOwnerPlan,
     getOrganizationPlan,
+    orgTieneFuncion,
+    assertOrgTieneFuncion,
     ensureAccount,
     setOwnerPlan,
     assertOrgCanAdd,

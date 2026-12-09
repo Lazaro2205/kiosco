@@ -1,5 +1,6 @@
 const express = require('express');
-const { getForOperator } = require('../controllers/article.controller');
+const { getForOperator, quickEntryOperator } = require('../controllers/article.controller');
+const { checkAccess } = require('../middlewares/checkAccess');
 const { getOpen, open, close, getLastClosed } = require('../controllers/cash.controller');
 const { create: createSale, getCurrentSession, getRecent } = require('../controllers/sale.controller');
 const { getAll: getSuppliers } = require('../controllers/supplier.controller');
@@ -20,6 +21,10 @@ router.get('/cash', getOpen);
 router.post('/cash/open', open);
 router.post('/cash/close', close);
 router.get('/cash/last-session/:branchId', getLastClosed);
+
+// Ingreso rápido de mercadería que llegó sin cargar (tarjeta 3.2). Exige el
+// acceso PROVISORIO stock_ingreso_rapido (pasa a permiso de rol en la 2.1).
+router.post('/stock/quick-entry', checkAccess('stock_ingreso_rapido'), quickEntryOperator);
 
 // Proveedores activos: el operario los necesita para las notas de compra.
 router.get('/suppliers', getSuppliers);

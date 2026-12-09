@@ -12,7 +12,10 @@ const saleItemSchema = new Schema({
     name: { type: String, required: true },
     quantity: { type: Number, required: true, min: 1 },
     unitPrice: { type: Number, required: true, min: 0 },
-    costAtSale: { type: Number, default: 0 }
+    costAtSale: { type: Number, default: 0 },
+    // true si al vender había unidades de un ingreso rápido sin costo
+    // (tarjeta 3.2): costAtSale es provisorio y la ganancia también.
+    costPending: { type: Boolean, default: false }
 }, { _id: false });
 
 const saleSchema = new Schema({

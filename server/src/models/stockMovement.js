@@ -6,7 +6,9 @@ const { STOCK_MOVEMENT_TYPES } = require('../config/constants');
 // dice cuánto hay; esta colección dice por qué.
 //
 // Tipos: compra, venta, ajuste (el dueño fija un valor), ingreso_manual
-// (suma sin compra, ej. con el escáner) y baja (resta sin venta).
+// (suma sin compra, ej. con el escáner), baja (resta sin venta) e
+// ingreso_rapido (el operario carga desde la caja mercadería que no estaba
+// en el sistema, tarjeta 3.2).
 const stockMovementSchema = new Schema({
     orgId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
@@ -28,7 +30,14 @@ const stockMovementSchema = new Schema({
         name: { type: String }
     },
     purchaseId: { type: Schema.Types.ObjectId, ref: 'Purchase' },
-    saleId: { type: Schema.Types.ObjectId, ref: 'Sale' }
+    saleId: { type: Schema.Types.ObjectId, ref: 'Sale' },
+    // Ingreso rápido (tarjeta 3.2): costPending = entró sin costo y espera que
+    // una compra lo vincule. Al vincularse pasa a false, toma el costo de la
+    // compra y guarda purchaseId y resolvedAt.
+    costPending: { type: Boolean },
+    resolvedAt: { type: Date },
+    // Caja abierta al momento del movimiento (si había), para verlo en su turno.
+    cashSessionId: { type: Schema.Types.ObjectId, ref: 'CashSession' }
 }, { timestamps: { createdAt: true, updatedAt: false } });
 
 // Historial de un artículo en una sucursal, y de toda la empresa por fecha.

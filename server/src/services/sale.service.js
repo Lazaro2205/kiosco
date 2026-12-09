@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
-const { Sale, CashSession, Article, Counter, LedgerEntry } = require('../models');
-const { removeStockForSale } = require('./stock.service');
+const { Sale, CashSession, Article, Counter, LedgerEntry, User } = require('../models');
+const { removeStockForSale, lowStockWarnings } = require('./stock.service');
 const { getOpenCash } = require('./cash.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS } = require('../config/constants');
@@ -20,7 +20,11 @@ const { dayRange } = require('../utils/dates');
  * @param {string} orgId Empresa.
  * @param {Object} operator Operario autenticado: { branchId, userId }.
  * @param {Object} data Datos de la venta: { items, paymentMethod }.
- * @returns {Promise<Object>} La venta creada.
+ * @returns {Promise<Object>} La venta creada, con lowStockWarnings: los
+ *          artículos vendidos que quedaron en su stock mínimo o por debajo
+ *          (solo planes pagos; si no, lista vacía).
+ * @throws {Error} 409 OUT_OF_STOCK con details { articleId, name, available,
+ *          requested, canQuickEntry } si falta stock de algún artículo.
  * @throws {Error} 400 si el método de pago o los ítems son inválidos;
  *                 409 si no hay caja abierta o falta stock.
  */
@@ -37,9 +41,9 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
     const saleId = new mongoose.Types.ObjectId();
     const actor = { kind: 'operator', id: String(operator.userId), name: operator.name };
 
+    let venta;
     const session = await mongoose.startSession();
     try {
-        let venta;
         await session.withTransaction(async () => {
             const caja = await CashSession.findOne({
                 orgId, branchId: operator.branchId, status: 'open'
@@ -62,14 +66,14 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
                 const qty = Number(item.quantity);
                 if (!Number.isInteger(qty) || qty <= 0) throw new AppError(400, 'Cantidad inválida');
 
-                const costAtSale = await removeStockForSale(orgId, {
+                const { costAtSale, costPending } = await removeStockForSale(orgId, {
                     branchId: operator.branchId,
-                    articleId: art._id, quantity: qty, saleId, by: actor
+                    articleId: art._id, articleName: art.name, quantity: qty, saleId, by: actor
                 }, session);
 
                 saleItems.push({
                     articleId: art._id, code: art.code, name: art.name,
-                    quantity: qty, unitPrice: art.salePrice, costAtSale
+                    quantity: qty, unitPrice: art.salePrice, costAtSale, costPending
                 });
                 total += art.salePrice * qty;
             }
@@ -91,10 +95,29 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
                 amount: total, paymentMethod, saleId: venta._id
             }], { session });
         });
-        return venta;
+    } catch (error) {
+        // Sin stock: el front necesita saber si este operario puede resolverlo
+        // con un ingreso rápido ahí mismo (tarjeta 3.2).
+        if (error.code === 'OUT_OF_STOCK' && error.details) {
+            error.details.canQuickEntry = await puedeIngresoRapido(orgId, operator.userId);
+        }
+        throw error;
     } finally {
         session.endSession();
     }
+
+    // Aviso de stock mínimo (planes pagos): no bloquea, solo informa.
+    const avisos = await lowStockWarnings(orgId, operator.branchId, venta.items.map((i) => i.articleId));
+    return Object.assign(venta.toObject(), { lowStockWarnings: avisos });
+};
+
+/**
+ * Si el operario tiene el acceso provisorio de ingreso rápido (tarjeta 3.2).
+ * @returns {Promise<boolean>}
+ */
+const puedeIngresoRapido = async (orgId, userId) => {
+    const user = await User.findOne({ orgId, _id: userId, active: true }).select('permissions').lean();
+    return Boolean(user && user.permissions && user.permissions.includes('stock_ingreso_rapido'));
 };
 
 // ==========================================
