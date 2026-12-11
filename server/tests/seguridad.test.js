@@ -17,6 +17,21 @@ const { openCash, closeCash } = require('../src/services/cash.service');
 const { respondError } = require('../src/utils/logger');
 const { errorHandler } = require('../src/middlewares/error');
 const app = require('../src/app');
+const { DEMO_OWNER_CLERK_ID } = require('../src/middlewares/devAuth');
+
+// Los pedidos sin token de operario entran como dueño con devAuth, que desde
+// la tarjeta 1.6 solo se usa con NODE_ENV=development y sin CLERK_SECRET_KEY.
+// Los bloques que lo necesitan lo activan con este before/after.
+const ENV_ORIGINAL = { NODE_ENV: process.env.NODE_ENV, CLERK_SECRET_KEY: process.env.CLERK_SECRET_KEY };
+const comoDuenoDemo = () => {
+    process.env.NODE_ENV = 'development';
+    delete process.env.CLERK_SECRET_KEY;
+};
+const restaurarEntorno = () => {
+    process.env.NODE_ENV = ENV_ORIGINAL.NODE_ENV;
+    if (ENV_ORIGINAL.CLERK_SECRET_KEY === undefined) delete process.env.CLERK_SECRET_KEY;
+    else process.env.CLERK_SECRET_KEY = ENV_ORIGINAL.CLERK_SECRET_KEY;
+};
 
 describe('Seguridad del operario y errores de ids', () => {
     let A, server, base, tokenJuan;
@@ -49,8 +64,12 @@ describe('Seguridad del operario y errores de ids', () => {
         await conectar();
         await limpiar();
         A = await crearEmpresa('EMPS', { conStock: false });
-        // devAuth (el auth del dueño en desarrollo) entra como este dueño.
-        await Organization.updateOne({ _id: A.orgId }, { ownerClerkId: 'demo_owner_sin_clerk' });
+        // devAuth (el auth del dueño en desarrollo) entra como este dueño
+        // (desde la 1.7 los dueños van en la lista owners).
+        await Organization.updateOne(
+            { _id: A.orgId },
+            { owners: [{ clerkUserId: DEMO_OWNER_CLERK_ID }], createdBy: DEMO_OWNER_CLERK_ID }
+        );
         server = app.listen(0);
         base = `http://127.0.0.1:${server.address().port}`;
         ({ token: tokenJuan } = await operatorLogin({ orgCode: 'EMPS', username: 'juan', password: '1234' }));
@@ -112,6 +131,9 @@ describe('Seguridad del operario y errores de ids', () => {
     });
 
     describe('ids mal formados', () => {
+        before(comoDuenoDemo);
+        after(restaurarEntorno);
+
         it('un id mal formado en la URL da 400, no 500', async () => {
             const r = await pedir('PUT', '/api/branches/abc', { body: { name: 'X' } });
             assert.equal(r.status, 400);
@@ -176,6 +198,9 @@ describe('Seguridad del operario y errores de ids', () => {
     });
 
     describe('quién crea notas', () => {
+        before(comoDuenoDemo);
+        after(restaurarEntorno);
+
         const nota = { type: 'otro', title: 'Falta hielo', description: 'Se acabó el hielo' };
 
         it('un operario crea una nota por /api/pos/notes', async () => {
