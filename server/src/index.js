@@ -13,6 +13,18 @@ if (!usaDevAuth() && !process.env.CLERK_SECRET_KEY && process.env.NODE_ENV === '
     console.error('❌ ERROR CRÍTICO: falta CLERK_SECRET_KEY en producción');
     process.exit(1);
 }
+// Sin JWT_SECRET no se pueden firmar ni verificar los tokens de operario.
+if (!process.env.JWT_SECRET) {
+    if (process.env.NODE_ENV === 'production') {
+        console.error('❌ ERROR CRÍTICO: falta JWT_SECRET en producción');
+        process.exit(1);
+    }
+    console.warn('⚠️  Falta JWT_SECRET en el .env: el login de operarios no va a funcionar');
+}
+// Sin CORS_ORIGIN la API acepta pedidos desde cualquier sitio.
+if (process.env.NODE_ENV === 'production' && !process.env.CORS_ORIGIN) {
+    console.warn('⚠️  Falta CORS_ORIGIN en producción: la API acepta pedidos desde cualquier origen');
+}
 console.log(`🔐 Auth del dueño: ${describirModo()}`);
 
 connectDB()

@@ -25,6 +25,14 @@ const categoryRoutes = require('./routes/category.routes');
 
 const app = express();
 
+// Detrás de un proxy (lo normal en un deploy), req.ip sería siempre la IP
+// del proxy. TRUST_PROXY le dice a Express cuántos proxies saltear para ver
+// la IP real del cliente; la usa el freno del login de operarios.
+if (process.env.TRUST_PROXY) {
+    const valor = process.env.TRUST_PROXY;
+    app.set('trust proxy', /^\d+$/.test(valor) ? Number(valor) : valor);
+}
+
 const origenes = (process.env.CORS_ORIGIN || '').split(',').map(o => o.trim()).filter(Boolean);
 app.use(cors(origenes.length ? { origin: origenes } : {}));
 app.use(express.json());

@@ -6,6 +6,9 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Freno contra intentos repetidos en el login de operarios: 5 claves mal del mismo usuario lo bloquean 15 minutos (429 `TOO_MANY_ATTEMPTS`); 50 fallos desde una IP la bloquean 15 minutos. Variable nueva `TRUST_PROXY` para cuando el server corre detrás de un proxy.
+- El server no arranca en producción sin `JWT_SECRET`, y avisa si falta `CORS_ORIGIN`.
+- Dependencias actualizadas con `npm audit fix` (sin saltos de versión mayor): de 13 vulnerabilidades quedan 2, que piden pasar a Mongoose 9.
 - Ingreso rápido desde la caja: `POST /api/pos/stock/quick-entry` carga mercadería que llegó sin estar en el sistema. El costo es opcional; sin costo, las unidades quedan con costo pendiente y no entran en el costo promedio. Con la caja abierta queda ligado al turno. Exige el acceso provisorio `stock_ingreso_rapido` (3.2).
 - Compras que cubren ingresos rápidos (`quickEntryIds` en cada ítem): esas unidades no se vuelven a sumar, solo reciben el costo (3.2).
 - Compras en revisión: una compra queda apartada, sin tocar stock, costos ni contabilidad, si trae menos unidades que los ingresos rápidos que cubre o si se la marca a mano (`review: { reason }`). Se listan con `GET /api/purchases?status=en_revision` y se confirman con `POST /api/purchases/:id/confirm` y una nota (3.2).
@@ -31,6 +34,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Corregido
 
+- El front no compilaba en Linux (deploy, CI): `sidebar`, `alert-dialog` y `dialog` importaban `button`, `input` y `skeleton` en minúscula, pero los archivos son `Button.jsx`, `Input.jsx` y `Skeleton.jsx`. Windows no distingue mayúsculas y por eso no se notaba.
 - El ajuste manual de stock ya no pisa la cantidad sin registro, valida que la cantidad sea un entero válido y que el artículo y la sucursal sean de la empresa (3.1).
 - El asiento de una venta queda ligado a su caja, así que los movimientos de caja muestran sus ventas (1.10).
 - Aislamiento entre empresas en usuarios, accesos, sucursales, categorías, proveedores y notas (1.3):
