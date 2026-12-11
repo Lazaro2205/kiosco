@@ -1,4 +1,4 @@
-const { AppError } = require('../middlewares/error');
+const { classifyError } = require('../middlewares/error');
 
 // Campos que nunca deben llegar a los logs en texto plano.
 const CAMPOS_SENSIBLES = ['password', 'newPassword', 'passwordHash', 'token', 'authorization'];
@@ -31,8 +31,10 @@ const redact = (obj) => {
 /**
  * Loguea un error con su contexto y datos de entrada (redactados), y responde
  * al cliente con el contrato uniforme de la API: { success: false, message, code? }.
- * Reproduce la misma clasificación que antes vivía en errorHandler:
+ * Clasifica con classifyError (middlewares/error.js), la misma función que usa
+ * el handler central:
  *   - AppError            -> status/código propios del error de negocio.
+ *   - CastError (id mal formado) -> 400 con mensaje genérico.
  *   - clave duplicada Mongo (code 11000) -> 409 con mensaje genérico.
  *   - cualquier otro error -> 500 con mensaje genérico (el detalle solo va a consola).
  *
@@ -43,18 +45,7 @@ const redact = (obj) => {
  * @param {Object} [meta.inputs]            Datos de entrada relevantes (se redactan antes de loguear).
  */
 const respondError = (res, error, { context, inputs } = {}) => {
-    let status = 500;
-    let message = 'Error interno del servidor';
-    let code;
-
-    if (error instanceof AppError) {
-        status = error.status;
-        message = error.message;
-        code = error.code;
-    } else if (error.code === 11000) {
-        status = 409;
-        message = 'Ya existe un registro con esos datos';
-    }
+    const { status, message, code } = classifyError(error);
 
     const prefijo = status >= 500 ? '🔴' : '⚠️';
     console.error(

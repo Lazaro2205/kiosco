@@ -23,9 +23,11 @@ const getCurrentSession = async (req, res) => {
     }
 };
 
+// Ventas del día de MI sucursal. La sucursal sale siempre del token: el
+// :branchId de la URL se ignora (ver cash.controller.getLastClosed).
 const getRecent = async (req, res) => {
     try {
-        const data = await getDailyByBranch(req.orgId, req.params.branchId);
+        const data = await getDailyByBranch(req.orgId, req.operator.branchId);
         res.json({ success: true, data });
     } catch (error) {
         respondError(res, error, { context: 'sales.getRecent' });

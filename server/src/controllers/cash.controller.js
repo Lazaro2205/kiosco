@@ -31,9 +31,12 @@ const close = async (req, res) => {
     }
 };
 
+// Último cierre de MI sucursal. La sucursal sale siempre del token: el
+// :branchId de la URL se ignora, así un operario no puede mirar la caja de
+// otra sucursal de la empresa cambiando el número de la ruta.
 const getLastClosed = async (req, res) => {
     try {
-        const data = await getLastClosedCash(req.orgId, req.params.branchId);
+        const data = await getLastClosedCash(req.orgId, req.operator.branchId);
         res.json({ success: true, data: data || {} });
     } catch (error) {
         respondError(res, error, { context: 'cash.getLastClosed' });
