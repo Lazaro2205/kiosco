@@ -6,6 +6,11 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Autenticación de propietarios con Clerk en el backend (`ownerAuth`), con `devAuth` limitado al entorno `development` cuando no hay `CLERK_SECRET_KEY`. Los operarios mantienen su autenticación independiente mediante JWT.
+- Gestión de co-propietarios por organización: invitaciones por email, aceptación al iniciar sesión con Clerk y email verificado, cancelación de invitaciones y salida/eliminación de propietarios.
+- Selección de organización activa para propietarios que pertenecen a más de una empresa; el backend valida que `X-Org-Id` corresponda a una organización propia.
+- Cuentas y planes por propietario (`gratuito`, `esencial`, `plus`), con límites de organizaciones, sucursales, artículos y operarios; el plan se puede modificar manualmente mediante `npm run plan -w server -- <email|clerkUserId> <plan>`.
+- Pantalla de ingreso por escáner en el panel de administración (`/admin/escaner`) y utilidades para capturar y normalizar códigos de barras, incluyendo equivalencias por ceros iniciales.
 - Freno contra intentos repetidos en el login de operarios: 5 claves mal del mismo usuario lo bloquean 15 minutos (429 `TOO_MANY_ATTEMPTS`); 50 fallos desde una IP la bloquean 15 minutos. Variable nueva `TRUST_PROXY` para cuando el server corre detrás de un proxy.
 - El server no arranca en producción sin `JWT_SECRET`, y avisa si falta `CORS_ORIGIN`.
 - Dependencias actualizadas con `npm audit fix` (sin saltos de versión mayor): de 13 vulnerabilidades quedan 2, que piden pasar a Mongoose 9.
@@ -27,6 +32,8 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Cambiado
 
+- El README se actualiza para describir la estructura y el comportamiento presentes en el repositorio: autenticación dual, organizaciones, planes, escáner, comandos, configuración y funcionalidades pendientes.
+- Se incorpora `docs/README.md` como índice de las decisiones y referencias técnicas; el enlace de documentación del README principal apunta ahora a un archivo existente.
 - El ingreso manual de stock con `increment` positivo exige `unitCost` y recalcula el costo promedio (3.2).
 - El error de venta sin stock dice qué artículo falta, cuántos quedan y si el operario puede hacer un ingreso rápido (`details`). Los ítems vendidos mientras había unidades con costo pendiente quedan con `costPending: true` (3.2).
 - El ajuste manual de stock (`PATCH /api/articles/:id/stock`) acepta un `reason` (motivo). Si falta en un ajuste o una baja, queda "sin motivo" en el historial. Un `increment` negativo es una baja y no puede dejar el stock en negativo (3.1).
