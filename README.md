@@ -117,7 +117,7 @@ npm run dev:server     # API en http://localhost:4000
 npm run dev:client     # front en http://localhost:5174
 ```
 
-Con `MONGODB_URI` vacía, el server levanta un **MongoDB en memoria** con datos demo. La **primera vez** descarga el binario de MongoDB 4.4 (hace falta internet y tarda un rato). Los datos se pierden al apagar el server.
+Con `MONGODB_URI` vacía, el server levanta un **MongoDB en memoria** con datos demo. La **primera vez** descarga el binario de MongoDB 7.0 (hace falta internet y tarda un rato). En procesadores sin AVX (algunos Celeron, Pentium y Atom), donde 7.0 no arranca, usa MongoDB 4.4. Los datos se pierden al apagar el server.
 
 ### 4. Verificar que anda
 
@@ -187,7 +187,7 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | `Port 5174 is already in use` | El client usa `strictPort`: cerrar lo que ocupa el puerto |
 | `EADDRINUSE` en el server | Otro proceso usa el 4000: cambiar `PORT` (y `VITE_API_URL` con él) |
 | No conecta a Atlas | Revisar usuario y password de la URI, y que tu IP esté en *Network Access* |
-| `libcrypto.so.1.1` no se encuentra al correr `npm test` o la base en memoria (Linux) | MongoDB 4.4 necesita OpenSSL 1.1, que las distros nuevas ya no traen. Bajá `libssl1.1_*_amd64.deb` de `archive.ubuntu.com/ubuntu/pool/main/o/openssl/`, extraelo con `dpkg -x` y copiá `libcrypto.so.1.1` y `libssl.so.1.1` a `server/.devlibs/` (git la ignora y el server la usa sola). Si tu CPU tiene AVX, otra salida es `MONGOMS_VERSION=7.0.14 npm test` |
+| `libcrypto.so.1.1` no se encuentra al correr `npm test` o la base en memoria (Linux) | Pasa solo si tu procesador no tiene AVX y se usa MongoDB 4.4, que necesita OpenSSL 1.1 (las distros nuevas ya no lo traen). Bajá `libssl1.1_*_amd64.deb` de `archive.ubuntu.com/ubuntu/pool/main/o/openssl/`, extraelo con `dpkg -x` y copiá `libcrypto.so.1.1` y `libssl.so.1.1` a `server/.devlibs/` (git la ignora y el server la usa sola). Para forzar una versión: `MONGOMS_VERSION=7.0.24 npm test`. `npm test` anota en `~/.cache/mongodb-binaries/fitoshop-version.json` si MongoDB 7.0 arranca en tu máquina; borrá ese archivo para que lo vuelva a probar |
 | Otro error al arrancar la base en memoria | Probar con Atlas, o leer el mensaje del binario de MongoDB que no se pudo descargar o ejecutar |
 | `/admin` no muestra datos | Faltan los datos demo: `npm run seed` (con Atlas) |
 
