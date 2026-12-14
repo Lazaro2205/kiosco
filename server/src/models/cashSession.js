@@ -12,7 +12,7 @@ const cashSessionSchema = new Schema({
     closedBy: { type: Schema.Types.ObjectId, ref: 'User' },
     closedAt: { type: Date },
     closingAmount: { type: Number },   // lo contado físicamente al cerrar
-    expectedAmount: { type: Number },  // apertura + ventas en efectivo
+    expectedAmount: { type: Number },  // apertura + ventas en efectivo − devoluciones en efectivo
     difference: { type: Number }       // closing - expected (sobrante/faltante)
 }, { timestamps: true });
 

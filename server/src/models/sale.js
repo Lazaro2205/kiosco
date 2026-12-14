@@ -1,5 +1,5 @@
 const { Schema, model } = require('mongoose');
-const { PAYMENT_METHODS } = require('../config/constants');
+const { PAYMENT_METHODS, SALE_STATUS } = require('../config/constants');
 
 // Venta registrada por un operario dentro de una caja abierta.
 // Cada ítem guarda costAtSale (costo promedio al momento de vender): eso
@@ -15,7 +15,23 @@ const saleItemSchema = new Schema({
     costAtSale: { type: Number, default: 0 },
     // true si al vender había unidades de un ingreso rápido sin costo
     // (tarjeta 3.2): costAtSale es provisorio y la ganancia también.
-    costPending: { type: Boolean, default: false }
+    costPending: { type: Boolean, default: false },
+    // Devoluciones (tarjeta 3.3): cuántas unidades de esta línea ya se
+    // devolvieron, y de esas cuántas vinieron dañadas (no volvieron al stock).
+    // Nunca pueden superar quantity.
+    returnedQty: { type: Number, default: 0, min: 0 },
+    returnedDamagedQty: { type: Number, default: 0, min: 0 }
+}, { _id: false });
+
+// Quién anuló la venta, cuándo y por qué (tarjeta 3.3).
+const voidSchema = new Schema({
+    at: { type: Date, required: true },
+    by: {
+        kind: { type: String, enum: ['owner', 'operator', 'sistema'], required: true },
+        id: { type: String },
+        name: { type: String }
+    },
+    reason: { type: String, required: true, trim: true }
 }, { _id: false });
 
 const saleSchema = new Schema({
@@ -27,6 +43,10 @@ const saleSchema = new Schema({
     items: { type: [saleItemSchema], required: true },
     total: { type: Number, required: true, min: 0 },
     paymentMethod: { type: String, enum: PAYMENT_METHODS, required: true },
+    // completada o anulada (tarjeta 3.3). Las ventas anteriores a la 3.3 no
+    // tienen el campo: por eso los filtros usan status: { $ne: 'anulada' }.
+    status: { type: String, enum: SALE_STATUS, default: 'completada' },
+    voided: { type: voidSchema },
     fiscal: {
         receiptType: { type: String, default: 'X' },  // X = comprobante interno
         pointOfSale: { type: Number },

@@ -2,7 +2,9 @@ const express = require('express');
 const { getForOperator, quickEntryOperator } = require('../controllers/article.controller');
 const { checkAccess } = require('../middlewares/checkAccess');
 const { getOpen, open, close, getLastClosed } = require('../controllers/cash.controller');
-const { create: createSale, getCurrentSession, getRecent } = require('../controllers/sale.controller');
+const {
+    create: createSale, getCurrentSession, getRecent, voidOne: voidSale, createReturn, getByNumber
+} = require('../controllers/sale.controller');
 const { getAll: getSuppliers } = require('../controllers/supplier.controller');
 const { create: createNote, getMine: getMyNotes } = require('../controllers/note.controller');
 
@@ -38,5 +40,13 @@ router.get('/notes/mine', getMyNotes);
 router.post('/sales', createSale);
 router.get('/sales', getCurrentSession);
 router.get('/sales/recent/:branchId', getRecent);
+
+// Anulación y devolución (tarjeta 3.3). Exigen los accesos PROVISORIOS
+// ventas_anular y ventas_devolver (pasan a permisos de rol en la 2.1).
+// Buscar una venta por número no pide acceso extra: el operario ya ve las
+// ventas de su sucursal, y solo trae las de su sucursal.
+router.get('/sales/number/:number', getByNumber);
+router.post('/sales/:id/void', checkAccess('ventas_anular'), voidSale);
+router.post('/sales/:id/returns', checkAccess('ventas_devolver'), createReturn);
 
 module.exports = router;

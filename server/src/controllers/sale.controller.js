@@ -1,4 +1,6 @@
-const { createSale, getCurrentSessionSales, getRecentSales, getDailyByBranch } = require('../services/sale.service');
+const {
+    createSale, voidSale, createSaleReturn, getSaleByNumber, getCurrentSessionSales, getDailyByBranch
+} = require('../services/sale.service');
 const { respondError } = require('../utils/logger');
 
 // Capa HTTP fina: traduce request <-> sale.service. Sin lógica de negocio acá.
@@ -34,4 +36,36 @@ const getRecent = async (req, res) => {
     }
 };
 
-module.exports = { create, getCurrentSession, getRecent };
+// Anular una venta del turno (tarjeta 3.3). Body: { reason }.
+const voidOne = async (req, res) => {
+    try {
+        const data = await voidSale(req.orgId, req.operator, req.params.id, req.body);
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'sales.void', inputs: req.body });
+    }
+};
+
+// Devolución de una venta (tarjeta 3.3). Body: { items: [{ articleId,
+// quantity, damaged }], refundMethod, reason }.
+const createReturn = async (req, res) => {
+    try {
+        const data = await createSaleReturn(req.orgId, req.operator, req.params.id, req.body);
+        res.status(201).json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'sales.createReturn', inputs: req.body });
+    }
+};
+
+// Una venta de MI sucursal por su número, con sus devoluciones (para buscar
+// el ticket que trae el cliente).
+const getByNumber = async (req, res) => {
+    try {
+        const data = await getSaleByNumber(req.orgId, req.operator, req.params.number);
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'sales.getByNumber' });
+    }
+};
+
+module.exports = { create, getCurrentSession, getRecent, voidOne, createReturn, getByNumber };

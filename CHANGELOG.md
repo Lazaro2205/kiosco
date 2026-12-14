@@ -6,6 +6,9 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Anulación de ventas: `POST /api/pos/sales/:id/void` con `{ reason }` (obligatorio). Solo mientras la caja de la venta sigue abierta; después corresponde una devolución. La venta queda `status: 'anulada'` con quién, cuándo y el motivo (`voided`); vuelve el stock con movimientos `anulacion`; el ingreso del libro diario queda marcado `voided` y se agrega un egreso inverso (`source: 'anulacion'`). Exige el acceso provisorio `ventas_anular` (3.3).
+- Devoluciones: `POST /api/pos/sales/:id/returns` con `{ items: [{ articleId, quantity, damaged }], refundMethod, reason }`. Colección nueva `salereturns`, numerada por empresa como las ventas. Nunca más de lo vendido, sumando lo ya devuelto (400 `RETURN_EXCEEDS_SALE`). Lo sano vuelve al stock (movimiento `devolucion`); lo dañado no, y queda como pérdida al costo. El reembolso sale por defecto con el medio de la venta; en efectivo exige caja abierta y sale de esa caja. Deja un egreso `source: 'devolucion'`. Exige el acceso provisorio `ventas_devolver` (3.3).
+- `GET /api/pos/sales/number/:number`: una venta de la sucursal por su número, con sus devoluciones (3.3).
 - Freno contra intentos repetidos en el login de operarios: 5 claves mal del mismo usuario lo bloquean 15 minutos (429 `TOO_MANY_ATTEMPTS`); 50 fallos desde una IP la bloquean 15 minutos. Variable nueva `TRUST_PROXY` para cuando el server corre detrás de un proxy.
 - El server no arranca en producción sin `JWT_SECRET`, y avisa si falta `CORS_ORIGIN`.
 - Dependencias actualizadas con `npm audit fix` (sin saltos de versión mayor): de 13 vulnerabilidades quedan 2, que piden pasar a Mongoose 9.
@@ -25,6 +28,8 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Cambiado
 
+- El cierre de caja espera apertura + ventas en efectivo sin las anuladas − devoluciones en efectivo de esa caja (3.3).
+- Las estadísticas no cuentan las ventas anuladas (ni ingreso, ni ticket, ni costo) ni su egreso inverso. El margen descuenta lo devuelto y suma como costo lo que volvió dañado; el resumen trae `devuelto` y `perdidaDanados` (3.3).
 - El ingreso manual de stock con `increment` positivo exige `unitCost` y recalcula el costo promedio (3.2).
 - El error de venta sin stock dice qué artículo falta, cuántos quedan y si el operario puede hacer un ingreso rápido (`details`). Los ítems vendidos mientras había unidades con costo pendiente quedan con `costPending: true` (3.2).
 - El ajuste manual de stock (`PATCH /api/articles/:id/stock`) acepta un `reason` (motivo). Si falta en un ajuste o una baja, queda "sin motivo" en el historial. Un `increment` negativo es una baja y no puede dejar el stock en negativo (3.1).
@@ -34,6 +39,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Corregido
 
+- Cerrar una nota de compra fallaba: el libro diario no aceptaba el origen `nota` (3.3).
 - El front no compilaba en Linux (deploy, CI): `sidebar`, `alert-dialog` y `dialog` importaban `button`, `input` y `skeleton` en minúscula, pero los archivos son `Button.jsx`, `Input.jsx` y `Skeleton.jsx`. Windows no distingue mayúsculas y por eso no se notaba.
 - El ajuste manual de stock ya no pisa la cantidad sin registro, valida que la cantidad sea un entero válido y que el artículo y la sucursal sean de la empresa (3.1).
 - El asiento de una venta queda ligado a su caja, así que los movimientos de caja muestran sus ventas (1.10).

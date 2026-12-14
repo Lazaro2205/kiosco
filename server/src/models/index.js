@@ -11,6 +11,7 @@ module.exports = {
     StockMovement: require('./stockMovement'),
     CashSession: require('./cashSession'),
     Sale: require('./sale'),
+    SaleReturn: require('./saleReturn'),
     Supplier: require('./supplier'),
     Purchase: require('./purchase'),
     Note: require('./note'),

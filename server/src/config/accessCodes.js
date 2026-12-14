@@ -15,7 +15,12 @@ const ACCESS_CODES = [
     // PROVISORIO (tarjeta 3.2): ingreso rápido de mercadería desde la caja.
     // Cuando exista el catálogo de permisos (tarjeta 2.1 de Tobi) pasa a ser
     // el permiso stock.ingreso_rapido.
-    { code: 'stock_ingreso_rapido', label: 'Ingreso rápido de stock' }
+    { code: 'stock_ingreso_rapido', label: 'Ingreso rápido de stock' },
+    // PROVISORIOS (tarjeta 3.3): separados porque un dueño puede querer que
+    // el cajero corrija sus errores pero no que devuelva plata. Pasan a ser
+    // los permisos ventas.anular y ventas.devolver en la 2.1.
+    { code: 'ventas_anular', label: 'Anular ventas del turno' },
+    { code: 'ventas_devolver', label: 'Devoluciones de ventas' }
 ];
 
 const ACCESS_CODE_VALUES = ACCESS_CODES.map(a => a.code);

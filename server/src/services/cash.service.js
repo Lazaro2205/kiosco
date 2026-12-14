@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { CashSession, Sale, LedgerEntry } = require('../models');
+const { CashSession, Sale, SaleReturn, LedgerEntry } = require('../models');
 const { AppError } = require('../middlewares/error');
 const { syncMissingImagesForBranch } = require('./article.service');
 
@@ -109,8 +109,36 @@ const openCash = async (orgId, operator, openingAmount = 0) => {
 // ==========================================
 
 /**
+ * Efectivo que la caja tiene que tener al cerrar:
+ * apertura + ventas en efectivo (sin las anuladas) − devoluciones en efectivo.
+ * Cada término sale de su colección, así los que se sumen después (retiros e
+ * ingresos de la tarjeta 3.5) se agregan como uno más.
+ * @param {Object} caja Sesión de caja (con orgId, _id y openingAmount).
+ * @param {import('mongoose').ClientSession} session
+ * @returns {Promise<number>} El esperado, redondeado a centavos.
+ */
+const efectivoEsperado = async (caja, session) => {
+    // caja.orgId ya es ObjectId: sirve tal cual en el aggregate.
+    const [ventas] = await Sale.aggregate([
+        { $match: { orgId: caja.orgId, cashSessionId: caja._id, paymentMethod: 'efectivo', status: { $ne: 'anulada' } } },
+        { $group: { _id: null, total: { $sum: '$total' } } }
+    ]).session(session);
+
+    // Devoluciones de la tarjeta 3.3: el efectivo que se le devolvió al
+    // cliente salió de esta caja.
+    const [devoluciones] = await SaleReturn.aggregate([
+        { $match: { orgId: caja.orgId, cashSessionId: caja._id, refundMethod: 'efectivo' } },
+        { $group: { _id: null, total: { $sum: '$total' } } }
+    ]).session(session);
+
+    const esperado = caja.openingAmount + (ventas?.total || 0) - (devoluciones?.total || 0);
+    return Math.round(esperado * 100) / 100;
+};
+
+/**
  * Cierra la caja abierta de la sucursal del operario. El esperado es
- * apertura + ventas en EFECTIVO de la sesión; la diferencia (sobrante o
+ * apertura + ventas en EFECTIVO de la sesión (sin las anuladas) − las
+ * devoluciones en efectivo (ver efectivoEsperado); la diferencia (sobrante o
  * faltante) queda asentada en el libro diario.
  * @param {string} orgId Empresa.
  * @param {Object} operator Operario autenticado: { branchId, userId }.
@@ -132,13 +160,7 @@ const closeCash = async (orgId, operator, { closingAmount }) => {
             }).session(session);
             if (!caja) throw new AppError(409, 'No hay una caja abierta para cerrar', 'NO_OPEN_CASH');
 
-            // caja.orgId ya es ObjectId: sirve tal cual en el aggregate.
-            const [efectivo] = await Sale.aggregate([
-                { $match: { orgId: caja.orgId, cashSessionId: caja._id, paymentMethod: 'efectivo' } },
-                { $group: { _id: null, total: { $sum: '$total' } } }
-            ]).session(session);
-
-            const expected = Math.round((caja.openingAmount + (efectivo?.total || 0)) * 100) / 100;
+            const expected = await efectivoEsperado(caja, session);
             const difference = Math.round((Number(closingAmount) - expected) * 100) / 100;
 
             caja.status = 'closed';

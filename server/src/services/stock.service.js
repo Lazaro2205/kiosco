@@ -140,6 +140,31 @@ const removeStockForSale = async (orgId, { branchId, articleId, articleName, qua
     return { costAtSale: stock.avgCost, costPending };
 };
 
+/**
+ * Vuelve al stock unidades de una venta anulada o devuelta (tarjeta 3.3) y
+ * deja el movimiento "anulacion" o "devolucion". Las unidades vuelven con el
+ * costo con que se vendieron (costAtSale), así el costo promedio queda como
+ * estaba si no hubo compras en el medio. Si ese costo era provisorio
+ * (costPending, tarjeta 3.2) no se usa: el promedio no se toca.
+ * @param {string} orgId Empresa.
+ * @param {Object} data { branchId, articleId, quantity, unitCost, costPending,
+ *   type, saleId, saleReturnId, reason, by }. type: 'anulacion' o 'devolucion'.
+ * @param {import('mongoose').ClientSession} session Sesión de la transacción.
+ * @returns {Promise<Object>} El BranchStock actualizado.
+ */
+const returnStockFromSale = async (orgId, { branchId, articleId, quantity, unitCost, costPending, type, saleId, saleReturnId, reason, by }, session) => {
+    const stock = await stockDeSucursal(orgId, branchId, articleId, session);
+    if (!costPending) stock.avgCost = nuevoCostoPromedio(stock, quantity, unitCost);
+    stock.quantity += quantity;
+    await stock.save({ session });
+
+    await registrarMovimiento(orgId, {
+        branchId, articleId, type, quantity,
+        stockAfter: stock.quantity, unitCost, saleId, saleReturnId, reason, by
+    }, session);
+    return stock;
+};
+
 // ==========================================
 // AJUSTES MANUALES (DUEÑO)
 // ==========================================
@@ -542,6 +567,6 @@ const lowStockWarnings = async (orgId, branchId, articleIds) => {
 };
 
 module.exports = {
-    addStockFromPurchase, removeStockForSale, setStockManual, incrementStockManual, quickEntry,
+    addStockFromPurchase, removeStockForSale, returnStockFromSale, setStockManual, incrementStockManual, quickEntry,
     getStockMovements, setMinStock, lowStockArticleIds, getLowStock, lowStockWarnings
 };

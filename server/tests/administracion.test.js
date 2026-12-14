@@ -8,7 +8,7 @@ const assert = require('node:assert/strict');
 
 const { conectar, limpiar, desconectar } = require('./helpers/db');
 const { crearEmpresa } = require('./helpers/empresa');
-const { Article, Branch, Category, Note, Supplier, User } = require('../src/models');
+const { Article, Branch, Category, LedgerEntry, Note, Supplier, User } = require('../src/models');
 const { ACCESS_CODE_VALUES } = require('../src/config/accessCodes');
 const userService = require('../src/services/user.service');
 const accessService = require('../src/services/access.service');
@@ -291,6 +291,18 @@ describe('Administración de la empresa (separación por orgId)', () => {
             });
             assert.equal(aprobada.status, 'aprobada');
             assert.equal(aprobada.ownerComment, 'Comprar mañana');
+        });
+
+        // Antes de la 3.3 el libro diario no aceptaba el origen 'nota' y cerrar
+        // una nota de compra fallaba con un error de validación.
+        it('cerrar una nota de compra la asienta como egreso en el libro diario', async () => {
+            const cerrada = await noteService.updateNoteStatus(A.orgId, {}, notaA._id, { status: 'cerrada' });
+            assert.equal(cerrada.status, 'cerrada');
+            const asiento = await LedgerEntry.findById(cerrada.ledgerEntryId);
+            assert.equal(asiento.source, 'nota');
+            assert.equal(asiento.type, 'egreso');
+            assert.equal(asiento.amount, 800);
+            assert.equal(String(asiento.orgId), String(A.orgId));
         });
     });
 

@@ -5,8 +5,22 @@ const { TIMEZONE } = require('../config/constants');
 
 // Reportes y estadísticas del dashboard del propietario. Todo de solo lectura:
 // agrega sobre Sale, Purchase y LedgerEntry, nunca escribe.
+//
+// Anulaciones y devoluciones (tarjeta 3.3): las ventas anuladas no cuentan
+// (ni ingreso, ni ticket, ni costo), y en el libro diario se ignoran el
+// ingreso marcado como voided y su egreso inverso. Las devoluciones sí son
+// plata que salió: quedan como egreso, y en el margen se descuentan las
+// unidades devueltas.
 // Todas las funciones reciben orgId primero. En los aggregate el orgId se
 // convierte a ObjectId con oid(): ahí Mongoose no convierte los tipos solo.
+
+// Ventas que cuentan: todas menos las anuladas.
+const soloVigentes = (match) => ({ ...match, status: { $ne: 'anulada' } });
+// Asientos que cuentan: sin el ingreso de una venta anulada ni su inverso.
+const sinAnulaciones = (match) => ({ ...match, voided: { $ne: true }, source: { $ne: 'anulacion' } });
+// Unidades de una línea que el cliente se quedó (vendidas − devueltas).
+const UNIDADES_NETAS = { $subtract: ['$items.quantity', { $ifNull: ['$items.returnedQty', 0] }] };
+const UNIDADES_DANADAS = { $ifNull: ['$items.returnedDamagedQty', 0] };
 
 // ==========================================
 // RESUMEN
@@ -14,11 +28,15 @@ const { TIMEZONE } = require('../config/constants');
 
 /**
  * Resumen para el dashboard: ingresos/egresos del libro diario + margen
- * bruto real de ventas (precio - costo promedio al momento de vender).
+ * bruto real de ventas (precio - costo promedio al momento de vender), sin
+ * ventas anuladas y descontando lo devuelto.
  * @param {string} orgId Empresa.
  * @param {Object} [filter={}] Filtros: { branchId, from, to }. from/to aceptan
  *   una fecha ("2026-11-30", un día en Argentina) o fecha y hora ISO.
- * @returns {Promise<Object>} { ingresos, egresos, saldoNeto, ventas }.
+ * @returns {Promise<Object>} { ingresos, egresos, saldoNeto, ventas }. ventas
+ *   trae facturado, costoMercaderia, margenBruto, unidades, cantidadTickets,
+ *   devuelto (monto de las devoluciones) y perdidaDanados (costo de lo que
+ *   volvió dañado, ya incluido en costoMercaderia).
  */
 const getSummary = async (orgId, { branchId, from, to } = {}) => {
     const match = { orgId: oid(orgId) };
@@ -30,21 +48,25 @@ const getSummary = async (orgId, { branchId, from, to } = {}) => {
     }
 
     const porTipo = await LedgerEntry.aggregate([
-        { $match: match },
+        { $match: sinAnulaciones(match) },
         { $group: { _id: '$type', total: { $sum: '$amount' } } }
     ]);
     const ingresos = porTipo.find(r => r._id === 'ingreso')?.total || 0;
     const egresos = porTipo.find(r => r._id === 'egreso')?.total || 0;
 
+    // Lo devuelto no se facturó; si volvió al stock tampoco es costo. Lo que
+    // volvió dañado sí: es mercadería perdida, al costo de la venta.
     const [margen] = await Sale.aggregate([
-        { $match: match },
+        { $match: soloVigentes(match) },
         { $unwind: '$items' },
         {
             $group: {
                 _id: null,
-                ventas: { $sum: { $multiply: ['$items.unitPrice', '$items.quantity'] } },
-                costo: { $sum: { $multiply: ['$items.costAtSale', '$items.quantity'] } },
-                unidades: { $sum: '$items.quantity' },
+                ventas: { $sum: { $multiply: ['$items.unitPrice', UNIDADES_NETAS] } },
+                costo: { $sum: { $multiply: ['$items.costAtSale', { $add: [UNIDADES_NETAS, UNIDADES_DANADAS] }] } },
+                devuelto: { $sum: { $multiply: ['$items.unitPrice', { $ifNull: ['$items.returnedQty', 0] }] } },
+                perdidaDanados: { $sum: { $multiply: ['$items.costAtSale', UNIDADES_DANADAS] } },
+                unidades: { $sum: UNIDADES_NETAS },
                 tickets: { $addToSet: '$_id' }
             }
         }
@@ -58,7 +80,9 @@ const getSummary = async (orgId, { branchId, from, to } = {}) => {
             costoMercaderia: Math.round((margen?.costo || 0) * 100) / 100,
             margenBruto: Math.round(((margen?.ventas || 0) - (margen?.costo || 0)) * 100) / 100,
             unidades: margen?.unidades || 0,
-            cantidadTickets: margen?.tickets?.length || 0
+            cantidadTickets: margen?.tickets?.length || 0,
+            devuelto: Math.round((margen?.devuelto || 0) * 100) / 100,
+            perdidaDanados: Math.round((margen?.perdidaDanados || 0) * 100) / 100
         }
     };
 };
@@ -88,14 +112,14 @@ const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
 
     const [topArticles, purchaseHistory, saleHistory, operatorSales, monthlyBalance, expenseBreakdown, articleCatalog] = await Promise.all([
         Sale.aggregate([
-            { $match: match },
+            { $match: soloVigentes(match) },
             { $unwind: '$items' },
             {
                 $group: {
                     _id: '$items.articleId',
                     name: { $first: '$items.name' },
-                    soldUnits: { $sum: '$items.quantity' },
-                    revenue: { $sum: { $multiply: ['$items.unitPrice', '$items.quantity'] } },
+                    soldUnits: { $sum: UNIDADES_NETAS },
+                    revenue: { $sum: { $multiply: ['$items.unitPrice', UNIDADES_NETAS] } },
                     avgSalePrice: { $avg: '$items.unitPrice' }
                 }
             },
@@ -118,21 +142,21 @@ const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
             { $sort: { avgCost: -1 } }
         ]),
         Sale.aggregate([
-            { $match: match },
+            { $match: soloVigentes(match) },
             { $unwind: '$items' },
             {
                 $group: {
                     _id: '$items.articleId',
                     name: { $first: '$items.name' },
                     avgSoldPrice: { $avg: '$items.unitPrice' },
-                    unitsSold: { $sum: '$items.quantity' },
+                    unitsSold: { $sum: UNIDADES_NETAS },
                     soldTickets: { $sum: 1 }
                 }
             },
             { $sort: { unitsSold: -1 } }
         ]),
         Sale.aggregate([
-            { $match: match },
+            { $match: soloVigentes(match) },
             {
                 $group: {
                     _id: '$operatorId',
@@ -143,7 +167,7 @@ const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
             { $sort: { totalSales: -1 } }
         ]),
         LedgerEntry.aggregate([
-            { $match: match },
+            { $match: sinAnulaciones(match) },
             {
                 $group: {
                     _id: {
@@ -161,7 +185,7 @@ const getAnalytics = async (orgId, { branchId, from, to } = {}) => {
             { $sort: { '_id.month': 1 } }
         ]),
         LedgerEntry.aggregate([
-            { $match: { ...match, type: 'egreso' } },
+            { $match: { ...sinAnulaciones(match), type: 'egreso' } },
             {
                 $group: {
                     _id: '$concept',

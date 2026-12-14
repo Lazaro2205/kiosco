@@ -204,7 +204,7 @@ Al cambiar un `.env`, reiniciar el proceso correspondiente.
 | `/api/articles/low-stock` | dueño u operario con acceso | Faltantes de una sucursal (`?branchId`, planes pagos) |
 | `/api/purchases` | dueño u operario con acceso | registrar/listar compras (actualiza stock y costo promedio); `?status=en_revision`; `POST /:id/confirm` confirma una compra en revisión |
 | `/api/stats` | dueño u operario con acceso | `GET /summary` (balance + margen bruto), `GET /movements` (libro diario) |
-| `/api/pos/*` | JWT operario | catálogo con stock, caja (abrir/cerrar), ventas, `POST /stock/quick-entry` (ingreso rápido, acceso `stock_ingreso_rapido`) |
+| `/api/pos/*` | JWT operario | catálogo con stock, caja (abrir/cerrar), ventas, `POST /stock/quick-entry` (ingreso rápido, acceso `stock_ingreso_rapido`), `POST /sales/:id/void` (anular, acceso `ventas_anular`), `POST /sales/:id/returns` (devolución, acceso `ventas_devolver`), `GET /sales/number/:n` |
 
 Reglas de negocio clave:
 
