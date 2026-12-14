@@ -12,6 +12,7 @@ const { Organization, Role, User } = require('../src/models');
 const { PERMISSIONS, PERMISSION_CODES, isPermission } = require('../src/config/permissions');
 const { requirePermission } = require('../src/middlewares/requirePermission');
 const { operatorLogin } = require('../src/services/auth.service');
+process.env.NODE_ENV = 'development';
 const app = require('../src/app');
 
 const fakeRes = () => ({
@@ -65,7 +66,7 @@ describe('requirePermission (sin base de datos)', () => {
 
     it('un operario sin rol recibe 403', async () => {
         const res = fakeRes();
-        await requirePermission('pos.vender')({ operator: { roleId: null }, orgId: 'x' }, res, () => {});
+        await requirePermission('pos.vender')({ operator: { roleId: null }, orgId: 'x' }, res, () => { });
         assert.equal(res.code, 403);
         assert.equal(res.body.code, 'NO_ROLE');
     });
@@ -96,7 +97,17 @@ describe('Roles y permisos (con base de datos)', () => {
         A = await crearEmpresa('EMPP', { conStock: false });
         B = await crearEmpresa('EMPQ', { conStock: false });
         // devAuth (el auth del dueño en desarrollo) entra como este dueño, en la empresa A.
-        await Organization.updateOne({ _id: A.orgId }, { ownerClerkId: 'demo_owner_sin_clerk' });
+        await Organization.updateOne(
+            { _id: A.orgId },
+            {
+                $addToSet: {
+                    owners: {
+                        clerkUserId: 'demo_owner_sin_clerk',
+                        email: 'demo@kiosco.local'
+                    }
+                }
+            }
+        );
         server = app.listen(0);
         base = `http://127.0.0.1:${server.address().port}`;
     });
