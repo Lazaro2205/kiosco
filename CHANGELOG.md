@@ -14,6 +14,8 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 - `server/.env.example` y `client/.env.example` sin valores reales, y un README con la puesta en marcha paso a paso, la tabla de variables, los scripts, los problemas comunes, los planes y la hoja de ruta (0.4).
 - `docs/decisiones/`: un archivo por cada una de las 11 decisiones del equipo (0.5).
 - Este `CHANGELOG.md` (0.5).
+- Catálogo de permisos fijos en el código (`config/permissions.js`), colección `roles` (`orgId`, `name`, `permissions`, `isDefault`, con nombre único por empresa) y middleware `requirePermission('<permiso>')`: el dueño pasa siempre; el operario necesita un rol con ese permiso, que se lee de la base en cada request. `GET /api/roles/permissions` devuelve el catálogo y exige `roles.gestionar` (2.1).
+- Campo opcional `roleId` en los usuarios, para asignarles un rol (2.1).
 
 ### Cambiado
 

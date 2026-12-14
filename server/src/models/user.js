@@ -14,6 +14,9 @@ const userSchema = new Schema({
     role: { type: String, enum: ['operator'], default: 'operator' },
     branchIds: [{ type: Schema.Types.ObjectId, ref: 'Branch' }],
     permissions: [{ type: String, enum: ACCESS_CODE_VALUES }],
+    // Rol con los permisos del catálogo (tarjeta 2.1). Opcional por ahora: la
+    // tarjeta 2.3 reemplaza a `permissions` por este campo.
+    roleId: { type: Schema.Types.ObjectId, ref: 'Role' },
     active: { type: Boolean, default: true }
 }, { timestamps: true });
 
