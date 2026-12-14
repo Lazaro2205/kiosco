@@ -1,241 +1,319 @@
 # FitoShop
 
-SaaS de gestión para comercios (kioscos y similares): **ventas con caja, stock multi-sucursal, compras y contabilidad**. Una sola base de datos para todos los clientes, aislados por organización.
+Sistema web de gestión para kioscos y comercios. Reúne la administración del negocio y la operación diaria en un mismo producto: artículos, sucursales, operarios, compras, stock, caja, ventas y reportes.
 
-## Modelo de negocio
+> **Estado del proyecto:** en desarrollo. El nombre comercial todavía no está definido; en el código y la documentación se usa FitoShop de manera provisoria. El despliegue y la facturación electrónica todavía están pendientes.
 
-SaaS multi-empresa con **plan gratuito y planes pagos**. Cada empresa tiene dueño(s), sucursales y empleados, y todos los datos viven en una sola base aislada por `orgId`. El proyecto es **un producto propio, sin fechas externas**: el hito a alcanzar es la **"v1 usable"** (un kiosco real opera una semana sin ayuda del equipo).
+## Funcionalidades implementadas
 
+### Administración del negocio
 
-### Cómo funciona hoy
+- Alta inicial de una organización y administración de sus sucursales.
+- Catálogo de artículos y categorías, con código interno, código de barras y precio de venta.
+- Gestión de operarios, proveedores y accesos.
+- Compras a proveedores, con actualización del stock y cálculo del costo promedio ponderado.
+- Panel con resumen, ventas, contabilidad, estadísticas, reportes e historial de cajas.
+- Notas enviadas por los operarios y seguimiento de su estado.
+- Ingreso de mercadería mediante lector de códigos de barras desde la sección de escáner.
 
-- El **propietario** (dueño) crea su empresa (organización), sus **sucursales** y sus **operarios**. En el server, la API del dueño ya exige una sesión de **Clerk** (sin token válido responde 401). Solo en local, con `NODE_ENV=development` y `CLERK_SECRET_KEY` vacía, se monta `devAuth`, que entra siempre como el dueño de la empresa demo. El login de Clerk en el front todavía no está integrado.
-- Cada **operario** loguea SIN Clerk (código de empresa + usuario + clave, JWT propio). Si tiene una sola sucursal asignada entra directo; si tiene varias, elige con cuál operar.
-- El operario **abre la caja** de su sucursal y registra **ventas con baja de stock** (tickets internos con modelo AFIP-ready).
-- El **stock** es por sucursal: catálogo de artículos con código, código de barras y precio de venta a nivel empresa; existencias y costo por sucursal.
-- Los **precios de compra** entran por el módulo **compras**, que suma stock y recalcula el **costo promedio ponderado**, base de las estadísticas.
+### Punto de venta y operación
 
-### Lo decidido (en desarrollo)
+- Inicio de sesión de operarios con código de empresa, usuario y contraseña.
+- Selección de sucursal al ingresar cuando el operario tiene más de una asignada.
+- Apertura y cierre de caja, consulta del turno y registro de ventas.
+- Validación de stock antes de vender; el servidor calcula los precios y no confía en los importes enviados por el cliente.
+- Ingreso rápido de mercadería que llegó y todavía no estaba cargada en el sistema. Puede quedar con costo pendiente hasta asociarla a una compra.
+- Anulación de una venta cargada por error en el mismo turno (con motivo, sin borrarla) y devolución total o parcial, con lo dañado registrado como pérdida (backend; las pantallas están pendientes).
+- Historial de movimientos de stock para compras, ventas, anulaciones, devoluciones, ajustes, ingresos y bajas.
+- Stock mínimo con indicadores y listado de faltantes sujeto al plan.
+- Lotes y fechas de vencimiento para categorías configuradas para requerirlos al registrar compras.
 
-**Planes** (el plan es **por dueño**, no por empresa; el cobro de suscripciones llega después de la v1 y los precios se revisan antes de programarlo):
+### Empresas, propietarios y permisos
 
-| Plan | Precio por mes | Qué incluye |
-|---|---|---|
-| Gratuito | $0 | Punto de venta, carga con lector de código de barras, caja básica (abrir, cerrar y ver el turno) y carga manual de stock hasta **25 productos**. Una empresa y una sucursal |
-| Esencial | $19.999 (a revisar) | Todo lo del gratuito sin límite de productos, más stock automático y avisos de faltantes, caja con cierres e historial, **sucursales y operarios ilimitados**, reportes de ventas, costos y margen, y **varias empresas por dueño** |
-| Plus o Pro (nombre a definir) | $29.999 (a revisar) | Todo lo de Esencial, más asistente con IA sobre los propios datos, sugerencias de reposición, detección de productos que se frenan y resumen del día |
+- Arquitectura multiempresa: las organizaciones comparten una base de datos y sus documentos se aíslan mediante `orgId`.
+- Un propietario puede participar en más de una organización y elegir con cuál trabajar.
+- Una organización puede tener varios propietarios; las invitaciones se aceptan con una cuenta de Clerk cuyo email esté verificado.
+- Clerk se utiliza para autenticar propietarios. En desarrollo local, si `NODE_ENV=development` y no se configura `CLERK_SECRET_KEY`, se habilita `devAuth` para entrar con la organización demo.
+- Los operarios usan autenticación propia mediante JWT, independiente de Clerk.
+- Hay un catálogo fijo de permisos y middleware de autorización por rol en el backend. La gestión integral de roles todavía no está expuesta como módulo completo de la interfaz/API; también permanece el mecanismo de accesos anterior en algunas rutas, como transición.
+- Existen planes Gratuito, Esencial y Plus con límites y funciones definidos en el backend. La gestión de suscripciones y los cobros todavía no están integrados; el cambio de plan se realiza manualmente.
 
-La **v1 cubre lo del plan Esencial**; la IA y el cobro quedan para después. Sin prueba gratis en los planes pagos (el plan gratuito cumple esa función).
+## Tecnologías
 
-**Cambios al modelo del negocio:**
-
-- **Multi-empresa:** una sola base con `orgId` en cada documento (se abandona una base por empresa). El `orgId` sale siempre del token, nunca del body ni de la URL. Para clientes que lo pidan, a futuro habrá un plan personalizado con cluster propio.
-- **Dueños:** una empresa puede tener varios dueños (con acceso total), que se invitan por email. Un dueño con plan pago puede tener varias empresas y elige con cuál trabajar al entrar. Clerk queda **solo para el login del dueño**; dueños y roles viven en nuestra base.
-- **Roles y permisos:** el dueño arma roles combinando un **catálogo fijo de permisos** (por ejemplo `pos.vender`, `ventas.anular`, `stock.ajustar`). Cada empresa arranca con los roles "Cajero" y "Encargado", editables. Reemplaza la lista `permissions` por operario.
-- **Empleados:** cada empleado pertenece a **una sola sucursal** (hoy puede tener varias). El alta es por **código de invitación** (válido 48 h; la cuenta queda pendiente hasta que el dueño le asigna rol y sucursal) o creándolo el dueño con clave temporal. Siguen entrando sin Clerk.
-- **Ventas:** anulación, devolución, descuentos (por ítem o total) y **pago mixto**. **No se vende sin stock**: el POS avisa y permite un *ingreso rápido* (queda con "costo pendiente"). El stock mínimo es solo un aviso.
-- **Caja:** retiros e ingresos manuales en cualquier momento del turno y **pagos a proveedores en efectivo desde la caja**. Venta y carga con **lector de código de barras**.
-- **Notas de faltantes por sector:** el empleado avisa qué falta en su sector y el dueño decide qué comprar (ya no generan asiento contable).
-- **Lotes y vencimientos:** en las categorías con vencimiento se descuenta primero lo que vence antes, con alertas y baja por vencimiento. En la v1 el "sector" es solo una etiqueta.
-- **Facturación ARCA:** entra en el alcance, pero **después de la v1**; antes hay que investigarla.
-- **Zona horaria:** `America/Argentina/Cordoba`. Se sigue con JavaScript.
-
-## Stack
-
-| Capa | Tecnología |
+| Área | Tecnologías |
 |---|---|
-| Base de datos | MongoDB Atlas (Mongoose) — multi-tenant por `orgId` |
-| Backend | Node.js + Express 5 (JavaScript, CommonJS), rutas → controllers → services → models |
-| Frontend | React 19 + Vite + Tailwind v4 + shadcn/ui + Zustand + React Router 7 |
-| Auth propietario | Clerk (back listo; en local sin clave usa `devAuth`, ver [Puesta en marcha](#puesta-en-marcha)) |
-| Auth operario | JWT propio (bcrypt + jsonwebtoken) |
+| Frontend | React 19, Vite, JavaScript, Tailwind CSS v4, Radix UI / componentes de interfaz, React Router, Zustand, Axios |
+| Backend | Node.js 20.19+, Express 5, JavaScript (CommonJS), Mongoose 9 |
+| Base de datos | MongoDB Atlas; MongoDB en memoria para desarrollo y tests |
+| Autenticación | Clerk para propietarios; JWT propio para operarios; bcrypt para contraseñas |
+| Tests | `node:test`, `mongodb-memory-server` |
 
-## Estructura
+El repositorio está organizado como un workspace de npm con dos paquetes: `client` y `server`.
 
-```
-├── server/
-│   └── src/
-│       ├── index.js / app.js     arranque y montaje de rutas Express
-│       ├── config/               db (Atlas o memoria en dev), constantes
-│       ├── middlewares/          auth (elige ownerAuth de Clerk o devAuth), operatorAuth (JWT),
-│       │                         hybridAuth, checkAccess, errores
-│       ├── routes/               una por recurso (auth, branches, users, articles,
-│       │                         purchases, pos, stats, ...)
-│       ├── controllers/          reciben el request y llaman al service
-│       ├── services/             lógica de negocio (stock PPP, ventas, caja, ...)
-│       ├── models/               Mongoose: Organization, Branch, User, Article, ...
-│       └── scripts/              seed de datos demo
+## Arquitectura y estructura
+
+El backend sigue una separación por capas: **routes → controllers → services → models**. Las rutas aplican autenticación y controles de acceso; los controllers reciben las solicitudes y delegan la lógica de negocio a los services.
+
+```text
+kiosco/
 ├── client/
 │   └── src/
-│       ├── api/index.js          axios: apiPos (JWT operario) + apiOwner (Clerk)
-│       ├── routes/               router + guards
-│       ├── store/                sesión de operario (Zustand)
-│       ├── hooks/                acceso a la API por módulo
-│       └── pages/                landing, auth, operario (POS) y admin (panel del dueño)
-└── docs/                         documentación técnica y decisiones
+│       ├── api/                 Clientes Axios para propietario y operario
+│       ├── components/          Componentes compartidos y de interfaz
+│       ├── hooks/               Hooks para consumir los módulos de la API
+│       ├── lib/                 Utilidades y lectura/búsqueda por código de barras
+│       ├── pages/
+│       │   ├── admin/           Panel de administración
+│       │   ├── auth/            Acceso de operarios
+│       │   ├── landing/         Página pública
+│       │   └── operario/        Punto de venta y panel del operario
+│       ├── routes/              Enrutamiento y protección de rutas
+│       ├── store/               Estado de sesión del operario (Zustand)
+│       └── styles/              Estilos globales y por módulo
+├── server/
+│   ├── src/
+│   │   ├── config/              Conexión, permisos, planes y base en memoria
+│   │   ├── controllers/         Controladores HTTP
+│   │   ├── middlewares/         Autenticación, autorización y manejo de errores
+│   │   ├── models/              Modelos Mongoose
+│   │   ├── routes/              Rutas de la API
+│   │   ├── scripts/             Seeds y utilidades administrativas
+│   │   ├── services/            Lógica de negocio
+│   │   └── utils/                Funciones compartidas
+│   └── tests/                   Pruebas automatizadas
+├── docs/
+│   ├── decisiones/              Decisiones funcionales y técnicas
+│   ├── arquitectura-backend-referencia.txt
+│   └── design-system.md
+├── CHANGELOG.md
+├── package.json
+└── package-lock.json
 ```
+
+## Requisitos
+
+- Git.
+- Node.js **20.19 o superior** y npm (lo pide Mongoose 9).
+- Para persistir datos: una instancia de MongoDB, por ejemplo MongoDB Atlas. En desarrollo se puede iniciar una base MongoDB en memoria sin configurar Atlas.
 
 ## Puesta en marcha
 
-### Requisitos
+Los comandos siguientes se ejecutan desde la raíz del repositorio.
 
-- **Git**
-- **Node.js 20.19 o superior** (`node -v` para chequearlo; lo pide Mongoose 9) con **npm**. Usá npm, no pnpm: el repo es un workspace de npm y el lockfile es `package-lock.json`.
-- Opcional: una cuenta de **MongoDB Atlas** (si no, se usa una base en memoria).
-
-### 1. Clonar e instalar
+### 1. Clonar e instalar dependencias
 
 ```bash
 git clone https://github.com/Lazaro2205/kiosco.git
 cd kiosco
-npm install        # instala server y client (workspaces), se corre una sola vez en la raíz
+npm install
 ```
 
-### 2. Crear los archivos de entorno
+`npm install` instala las dependencias de los workspaces `client` y `server`.
 
-```bash
-cp server/.env.example server/.env
-cp client/.env.example client/.env
+### 2. Configurar el backend
+
+Crear `server/.env`:
+
+```dotenv
+NODE_ENV=development
+PORT=4000
+JWT_SECRET=REEMPLAZAR_POR_UN_SECRETO_ALEATORIO
+MONGODB_URI=
+CORS_ORIGIN=http://localhost:5174
+# CLERK_SECRET_KEY=sk_test_...
+# TRUST_PROXY=1
 ```
 
-(En Windows PowerShell: `copy server\.env.example server\.env` y `copy client\.env.example client\.env`.)
-
-Después editá `server/.env`. **Lo único obligatorio** es `JWT_SECRET`; generá uno propio con:
+Generá un secreto para `JWT_SECRET` con:
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 ```
 
-y pegalo en `JWT_SECRET=`. Dejá `MONGODB_URI` **vacía** para arrancar con la base en memoria (ver abajo). Los archivos `.env` están en el `.gitignore`: **nunca los subas**; solo se versionan los `.env.example`.
+`JWT_SECRET` firma los tokens de sesión de los operarios. No reutilices el ejemplo ni compartas el valor real.
 
-### 3. Levantar server y client
+- Si `MONGODB_URI` queda vacía en desarrollo, se inicia MongoDB en memoria y se cargan datos demo automáticamente. Los datos se pierden al apagar el servidor.
+- Si se configura `MONGODB_URI`, el backend se conecta a esa instancia de MongoDB.
+- `CLERK_SECRET_KEY` permite validar las sesiones de los propietarios con Clerk. Si no está definida, `devAuth` se usa únicamente cuando `NODE_ENV=development`.
+- `CORS_ORIGIN` admite uno o varios orígenes separados por coma.
+- `TRUST_PROXY` debe configurarse si la API está detrás de un proxy y necesita identificar la IP real para el control de intentos de login.
 
-Dos terminales, desde la raíz del repo:
+### 3. Configurar el frontend
 
-```bash
-npm run dev:server     # API en http://localhost:4000
-npm run dev:client     # front en http://localhost:5174
+Crear `client/.env`:
+
+```dotenv
+VITE_API_URL=http://localhost:4000
 ```
 
-Con `MONGODB_URI` vacía, el server levanta un **MongoDB en memoria** con datos demo. La **primera vez** descarga el binario de MongoDB 7.0 (hace falta internet y tarda un rato). En procesadores sin AVX (algunos Celeron, Pentium y Atom), donde 7.0 no arranca, usa MongoDB 4.4. Los datos se pierden al apagar el server.
+El frontend usa `VITE_API_URL` para comunicarse con el backend. Si se cambia el puerto o la dirección de la API, actualizar este valor.
 
-### 4. Verificar que anda
+Los archivos `.env` contienen configuración local y secretos: no deben subirse al repositorio. Los valores de producción deben configurarse en el entorno de despliegue.
 
-1. `http://localhost:4000/api/health` debe responder `{"success":true,"db":true}`.
-2. Abrí `http://localhost:5174/login` y entrá con los datos demo:
+### 4. Iniciar la aplicación
 
-| Empresa | Usuario | Clave | Sucursales |
-|---|---|---|---|
-| `DEMO01` | `juan` | `1234` | Centro (entra directo) |
-| `DEMO01` | `maria` | `1234` | Centro y Norte (elige con cuál operar) |
+Abrí dos terminales en la raíz del proyecto.
 
-3. Abrí la caja y hacé una venta de prueba en `/pos`.
-4. El panel del dueño está en `http://localhost:5174/admin`. Con `NODE_ENV=development` y `CLERK_SECRET_KEY` vacía **no pide login de Clerk**: el server usa `devAuth`, que entra siempre como el dueño de la empresa demo (`DEMO01`). Por eso necesita que los datos demo estén cargados. Para probar un segundo dueño en local, mandá el header `X-Dev-Owner-Email: alguien@mail.com`: entra como otro usuario con ese email, y si la empresa lo invitó queda como co-dueño al llamar a `GET /api/organizations/me`. Si completás `CLERK_SECRET_KEY` (o `NODE_ENV` no es `development`), el panel exige una sesión de Clerk.
+Terminal 1 — backend:
 
-### Usar MongoDB Atlas en vez de la base en memoria
+```bash
+npm run dev:server
+```
 
-1. En [MongoDB Atlas](https://www.mongodb.com/atlas) crear un cluster (el gratuito M0 alcanza).
-2. *Database Access*: crear un usuario con permisos de lectura y escritura.
-3. *Network Access*: agregar tu IP (o `0.0.0.0/0` solo para pruebas).
-4. *Connect → Drivers*: copiar la URI, reemplazar usuario y password, y agregar el nombre de la base antes del `?` (por ejemplo `/kiosko`). Pegarla en `server/.env` → `MONGODB_URI`.
-5. Cargar los datos demo (empresa `DEMO01`) una vez:
-   ```bash
-   npm run seed
-   ```
-   Si la empresa ya existe, el seed avisa y no hace nada.
-6. Reiniciar `npm run dev:server`: debe mostrar `Conectado a MongoDB (Atlas)`.
+Terminal 2 — frontend:
 
-Atlas ya viene como replica set, que es lo que necesitan las transacciones (venta, compra y cierre de caja).
+```bash
+npm run dev:client
+```
 
-### Clerk (todavía no hace falta)
+Direcciones locales por defecto:
 
-La integración de Clerk está en desarrollo, así que **podés dejar `CLERK_SECRET_KEY` y `VITE_CLERK_PUBLISHABLE_KEY` vacías**. Cuando se integre: la Secret Key (`sk_test_...`) va en `server/.env` → `CLERK_SECRET_KEY` y la Publishable Key (`pk_test_...`) en `client/.env` → `VITE_CLERK_PUBLISHABLE_KEY`, ambas desde el dashboard de [clerk.com](https://clerk.com) → tu app → *API Keys*.
+- Frontend: http://localhost:5174
+- API: http://localhost:4000
+- Estado de la API: http://localhost:4000/api/health
 
-### Variables de entorno
+El endpoint de salud devuelve el estado de la conexión con la base de datos.
 
-| Archivo | Variable | Obligatoria | Para qué sirve |
-|---|---|---|---|
-| `server/.env` | `PORT` | no (4000) | Puerto de la API |
-| `server/.env` | `NODE_ENV` | no | `production` exige `MONGODB_URI` |
-| `server/.env` | `CORS_ORIGIN` | no | Origen(es) permitidos del front, separados por coma. Vacío = cualquiera |
-| `server/.env` | `MONGODB_URI` | solo en producción | URI de Atlas. Vacía en desarrollo = base en memoria con datos demo |
-| `server/.env` | `JWT_SECRET` | **sí** | Firma los tokens de los operarios |
-| `server/.env` | `CLERK_SECRET_KEY` | solo en producción | Verifica la sesión del dueño (Clerk). Vacía en desarrollo = `devAuth` |
-| `client/.env` | `VITE_API_URL` | no (`http://localhost:4000`) | URL de la API |
-| `client/.env` | `VITE_CLERK_PUBLISHABLE_KEY` | aún no | Clave pública de Clerk |
+## Datos de demostración
 
-Al cambiar un `.env`, reiniciar el proceso correspondiente.
+Cuando se inicia el backend sin `MONGODB_URI`, la base en memoria se carga automáticamente con la organización `DEMO01`.
 
-### Scripts (desde la raíz)
-
-| Comando | Qué hace |
-|---|---|
-| `npm run dev:server` | API en modo desarrollo (reinicia al cambiar código) |
-| `npm run dev:client` | Front con Vite en el puerto 5174 |
-| `npm run seed` | Carga los datos demo en la base de `MONGODB_URI` |
-| `npm run plan -w server -- <email\|clerkUserId> <gratuito\|esencial\|plus>` | Cambia a mano el plan de un dueño (hasta que haya cobro) |
-| `npm run seed:reset` | Borra la empresa `DEMO01` con todos sus datos y la vuelve a crear (no toca otras empresas) |
-| `npm test` | Corre los tests del server con una base en memoria (la primera vez baja el binario de MongoDB; no toca Atlas ni tu `.env`) |
-| `npm run build` | Build de producción del front |
-
-### Problemas comunes
-
-| Síntoma | Causa y solución |
-|---|---|
-| `secretOrPrivateKey must have a value` o el login de operario da error 500 | Falta `JWT_SECRET` en `server/.env` |
-| El front muestra error de CORS | `CORS_ORIGIN` no coincide exacto con la URL del front (`http://localhost:5174`, sin `/` final) |
-| `Port 5174 is already in use` | El client usa `strictPort`: cerrar lo que ocupa el puerto |
-| `EADDRINUSE` en el server | Otro proceso usa el 4000: cambiar `PORT` (y `VITE_API_URL` con él) |
-| No conecta a Atlas | Revisar usuario y password de la URI, y que tu IP esté en *Network Access* |
-| `libcrypto.so.1.1` no se encuentra al correr `npm test` o la base en memoria (Linux) | Pasa solo si tu procesador no tiene AVX y se usa MongoDB 4.4, que necesita OpenSSL 1.1 (las distros nuevas ya no lo traen). Bajá `libssl1.1_*_amd64.deb` de `archive.ubuntu.com/ubuntu/pool/main/o/openssl/`, extraelo con `dpkg -x` y copiá `libcrypto.so.1.1` y `libssl.so.1.1` a `server/.devlibs/` (git la ignora y el server la usa sola). Para forzar una versión: `MONGOMS_VERSION=7.0.24 npm test`. `npm test` anota en `~/.cache/mongodb-binaries/fitoshop-version.json` si MongoDB 7.0 arranca en tu máquina; borrá ese archivo para que lo vuelva a probar |
-| Otro error al arrancar la base en memoria | Probar con Atlas, o leer el mensaje del binario de MongoDB que no se pudo descargar o ejecutar |
-| `/admin` no muestra datos | Faltan los datos demo: `npm run seed` (con Atlas) |
-
-## API (resumen)
-
-| Prefijo | Auth | Contenido |
+| Campo | Operario Juan | Operaria María |
 |---|---|---|
-| `POST /api/auth/operator/login` | pública | login operario (código empresa + usuario + clave, con selección de sucursal) |
-| `/api/organizations` | dueño | `GET /me` (acepta invitaciones de co-dueño y devuelve la empresa elegida + la lista de empresas del dueño), `POST /bootstrap` (crear empresa), `GET /plan` (plan y uso de cada límite), `GET /owners`, `POST /owners/invitations` `{ email }`, `DELETE /owners/invitations/:id`, `DELETE /owners/:clerkUserId` (no se puede quitar al último dueño) |
-| `/api/branches` | dueño u operario con acceso (pasará a permisos por rol) | CRUD de sucursales |
-| `/api/users` | dueño u operario con acceso | CRUD de operarios + asignación de sucursales + reset de clave |
-| `/api/articles` | dueño u operario con acceso | CRUD de catálogo (+ stock por sucursal con `?branchId`) |
-| `/api/articles/stock-movements` | dueño u operario con acceso | Historial de stock (`?branchId&articleId&type&costPending&from&to&page&limit`) |
-| `/api/articles/low-stock` | dueño u operario con acceso | Faltantes de una sucursal (`?branchId`, planes pagos) |
-| `/api/purchases` | dueño u operario con acceso | registrar/listar compras (actualiza stock y costo promedio); `?status=en_revision`; `POST /:id/confirm` confirma una compra en revisión |
-| `/api/stats` | dueño u operario con acceso | `GET /summary` (balance + margen bruto), `GET /movements` (libro diario) |
-| `/api/pos/*` | JWT operario | catálogo con stock, caja (abrir/cerrar), ventas, `POST /stock/quick-entry` (ingreso rápido, acceso `stock_ingreso_rapido`), `POST /sales/:id/void` (anular, acceso `ventas_anular`), `POST /sales/:id/returns` (devolución, acceso `ventas_devolver`), `GET /sales/number/:n` |
+| Código de empresa | `DEMO01` | `DEMO01` |
+| Usuario | `juan` | `maria` |
+| Contraseña | `1234` | `1234` |
+| Sucursales asignadas | Centro | Centro y Norte |
 
-Reglas de negocio clave:
+Juan ingresa directamente a su única sucursal. María debe elegir la sucursal en la que va a operar.
 
-| Regla | Hoy | Decidido |
-|---|---|---|
-| Caja | Una caja abierta por sucursal (índice único parcial) | Sin cambios |
-| Precios | Los pone el servidor: el cliente solo manda artículo + cantidad | Sin cambios |
-| Margen | Cada ítem vendido guarda `costAtSale` (costo promedio al momento): el margen es exacto aunque los costos cambien | Sin cambios |
-| Cierre de caja | Esperado = apertura + ventas en efectivo; el sobrante/faltante va al libro diario | Esperado = apertura + ventas en efectivo + ingresos − retiros − pagos a proveedores |
-| Transacciones | Venta, compra y cierre de caja: se aplica todo o nada | Sin cambios |
-| Dueños | Varios por empresa (`owners`), se invitan por email y entran con Clerk con ese email verificado. Si un dueño tiene varias empresas, el front manda la elegida en el header `X-Org-Id` (solo puede elegir entre las suyas; sin elegir, la API responde 409 `ORG_SELECTION_REQUIRED`) | Sin cambios |
-| Planes | Plan por dueño (colección `accounts`; sin cuenta = gratuito). En una empresa con varios dueños rige el plan del que la creó. El gratuito permite 1 empresa, 1 sucursal, 25 productos y 2 operarios activos: pasado el límite la API responde 403 `PLAN_LIMIT` con `details.upgradeRequired`. `GET /api/organizations/plan` devuelve plan y uso | Cobro después de la v1 |
-| Permisos | Lista `permissions` por operario | Roles armados por el dueño con un catálogo fijo de permisos |
-| Venta | Un solo `paymentMethod`, sin anulación ni descuentos | Anulación, devolución, descuentos y pago mixto; no se vende sin stock |
+> Son credenciales de demostración para desarrollo local. No las uses en producción ni cargues datos reales en una base compartida.
 
-## Estado y hoja de ruta
+### Usar MongoDB Atlas
 
-El trabajo está repartido en **37 tarjetas en cinco fases**, en el tablero de Trello [Sistema Kiosko](https://trello.com/b/ZXvEvnmn/tareas). Cada tarjeta indica qué tiene que pasar para darla por hecha. Las reuniones y decisiones completas están en el Notion del equipo (sección *Decisiones técnicas*).
+1. Crear un cluster y un usuario de base de datos en MongoDB Atlas.
+2. Configurar el acceso de red para el entorno desde el que se ejecutará la aplicación.
+3. Obtener la URI de conexión y colocarla en `server/.env` como `MONGODB_URI`.
+4. Ejecutar el seed de demostración si se necesita la organización `DEMO01`:
 
-| Fase | Objetivo |
+```bash
+npm run seed
+```
+
+El seed no vuelve a crear la organización si ya existe. Para eliminar y recrear únicamente los datos de `DEMO01`:
+
+```bash
+npm run seed:reset
+```
+
+**Atención:** `seed:reset` borra los documentos asociados a la organización demo. No lo ejecutes sobre una base compartida sin verificar antes a qué base apunta `MONGODB_URI`.
+
+## Comandos disponibles
+
+| Comando | Descripción |
 |---|---|
-| 0. Puesta a punto | Credenciales y cluster nuevos, `.env.example` y este README, limpieza del repo, que los cuatro levanten el proyecto en local |
-| 1. Base segura | `orgId` en todos los modelos y services, tests de separación entre empresas, Clerk (dueño) en back y front, varios dueños |
-| 2. Usuarios y roles | Roles y permisos, usuarios con una sola sucursal, invitaciones, sectores, investigación de ARCA |
-| 3. Operación diaria | Movimientos de stock, ingreso rápido, anulación y devolución, descuentos y pago mixto, caja con retiros e ingresos, lector en POS y compras, notas de faltantes |
-| 4. Cerrar la v1 | Lotes y vencimientos, límites del plan gratuito, deploy y **prueba piloto de una semana** en un kiosco real |
+| `npm run dev:server` | Inicia el backend en modo desarrollo (`node --watch`). |
+| `npm run dev:client` | Inicia Vite para el frontend. |
+| `npm run build` | Genera el build de producción del frontend. |
+| `npm run seed` | Crea los datos demo en la base configurada. |
+| `npm run seed:reset` | Borra y vuelve a crear la organización demo. |
+| `npm test` | Ejecuta los tests del backend. |
+| `npm run plan -w server -- <email|clerkUserId> <plan>` | Cambia manualmente el plan de una cuenta. |
 
-**Pendiente de definir:** dónde se hostea (deploy), el nombre del producto (en el código y docs aparecen FitoShop, Sistema Kiosko y Kiosco Byte) y cómo se separan dos negocios con el mismo CUIT (entra en la investigación de ARCA).
+Planes admitidos por el comando: `gratuito`, `esencial` y `plus`.
 
-**Flujo de trabajo:** una rama por tarea y PR revisado por un compañero; por ahora el equipo **no mergea a `main`** hasta que todo ande. Quien mergea un PR actualiza la documentación y el `CHANGELOG`.
+Los tests usan `mongodb-memory-server`; no necesitan apuntar a Atlas. La primera ejecución descarga el binario de MongoDB 7.0 y prueba si arranca en la máquina; en procesadores sin AVX (algunos Celeron, Pentium y Atom), donde no arranca, usa MongoDB 4.4 y lo anota en `~/.cache/mongodb-binaries/fitoshop-version.json` (borrar ese archivo para que lo vuelva a probar). En Linux, MongoDB 4.4 puede requerir bibliotecas OpenSSL 1.1; el módulo `server/src/config/memoryDb.js` contempla bibliotecas locales en `server/.devlibs` y permite forzar una versión mediante `MONGOMS_VERSION`.
 
-## Documentación
+## Autenticación y aislamiento de datos
 
-Ver [`docs/README.md`](docs/README.md): índice de la documentación técnica y de las decisiones del proyecto.
+### Propietarios
+
+- En modo Clerk, el backend valida el Bearer token con `CLERK_SECRET_KEY`. El cliente `apiOwner` obtiene el token desde `window.Clerk.session`; la carga y configuración del SDK de Clerk en el entorno de la aplicación deben estar disponibles para ese flujo.
+- En desarrollo, `devAuth` reemplaza temporalmente esa validación si `NODE_ENV=development` y no existe `CLERK_SECRET_KEY`; usa el propietario de la organización demo.
+- La organización activa se resuelve desde la identidad del propietario. Si tiene varias, puede seleccionar una mediante `X-Org-Id`, pero solo entre las organizaciones a las que pertenece.
+
+### Operarios
+
+- Ingresan con código de organización, usuario y contraseña.
+- El backend verifica la contraseña con bcrypt y emite un JWT firmado con `JWT_SECRET`.
+- El token determina la sucursal desde la que opera el usuario; las rutas del POS no deben confiar en un `branchId` enviado por el cliente para cambiar de sucursal.
+- El login tiene un límite de intentos para reducir ataques de fuerza bruta.
+
+### Multiempresa
+
+La aplicación utiliza una base compartida. Los documentos de negocio incluyen `orgId` y los services reciben ese identificador para limitar las consultas a la organización autenticada. El `orgId` se obtiene de la sesión resuelta por el backend, no debe aceptarse como dato confiable desde el body del cliente.
+
+## API: principales recursos
+
+Todas las rutas están bajo `/api`. La autenticación indicada es la que aplica el backend al montar cada grupo.
+
+| Recurso | Prefijo | Uso principal |
+|---|---|---|
+| Salud | `GET /api/health` | Estado de la API y conexión a MongoDB. |
+| Login de operarios | `/api/auth` | `POST /operator/login`. |
+| Organizaciones | `/api/organizations` | Organización activa, onboarding, plan y gestión de co-propietarios e invitaciones. |
+| Sucursales | `/api/branches` | Alta, consulta, edición y baja lógica. |
+| Usuarios | `/api/users` | Gestión de operarios. |
+| Artículos | `/api/articles` | Catálogo, stock, movimientos y faltantes. |
+| Categorías | `/api/categories` | Categorías y configuración de vencimiento. |
+| Proveedores | `/api/suppliers` | Gestión de proveedores. |
+| Compras | `/api/purchases` | Compras, revisión y confirmación. |
+| Punto de venta | `/api/pos` | Catálogo de la sucursal, caja, ventas, anulación y devolución de ventas, notas e ingreso rápido. |
+| Estadísticas | `/api/stats` | Resumen, movimientos, analíticas e historial de caja. |
+| Notas | `/api/notes` | Consulta y gestión de notas de operarios. |
+| Accesos | `/api/access` | Catálogo y asignación de accesos heredados. |
+| Roles | `/api/roles` | Catálogo de permisos disponible para roles. |
+
+Los permisos se controlan en el backend. Consultá los archivos de rutas y `server/src/config/permissions.js` para conocer los métodos y permisos de cada endpoint.
+
+## Planes y funcionalidades comerciales
+
+El backend define tres planes. Los límites del plan Gratuito actualmente son una organización por propietario, una sucursal, 25 artículos y 2 operarios activos por organización. Esencial y Plus no tienen esos límites en la configuración actual. Los avisos de stock mínimo están habilitados en los planes pagos.
+
+Los precios definidos en el código son valores internos sujetos a revisión. No hay integración de cobro o renovación automática implementada; el plan se cambia manualmente con el comando `npm run plan`.
+
+## Funcionalidades todavía pendientes o en evolución
+
+Según el código y las decisiones documentadas del repositorio:
+
+- Integración de facturación electrónica con ARCA: investigada/documentada, pero no implementada como flujo de emisión. Los tickets actuales son internos.
+- Suscripciones y cobro automático de los planes.
+- Definición y configuración del despliegue de producción.
+- Automatización completa de lotes, vencimientos y reglas de rotación/alertas más allá de la captura de lote y fecha en compras.
+- Unificación del nombre definitivo del producto.
+
+La landing contiene textos comerciales que pueden no coincidir todavía con las funcionalidades operativas del backend. Para conocer el comportamiento implementado, tomar como referencia las rutas, services, tests y decisiones técnicas.
+
+## Tests
+
+Los tests del backend están en `server/tests/` y usan `node:test` junto con MongoDB en memoria. Cubren, entre otros aspectos:
+
+- ventas, caja y compras;
+- aislamiento entre organizaciones;
+- autenticación, permisos y seguridad de operarios;
+- propietarios, invitaciones y selección de organización;
+- ingreso rápido, movimientos y stock mínimo;
+- anulación y devolución de ventas;
+- límites de planes y manejo de fechas en `America/Argentina/Cordoba`.
+
+Ejecutar desde la raíz:
+
+```bash
+npm test
+```
+
+## Documentación del proyecto
+
+- [`docs/README.md`](docs/README.md): índice de documentación.
+- [`docs/decisiones/`](docs/decisiones/): decisiones funcionales y técnicas del equipo.
+- [`docs/arquitectura-backend-referencia.txt`](docs/arquitectura-backend-referencia.txt): referencia de arquitectura del backend.
+- [`docs/design-system.md`](docs/design-system.md): lineamientos visuales.
+- [`CHANGELOG.md`](CHANGELOG.md): cambios registrados del proyecto.
+
+## Seguridad
+
+- No compartas ni versionés archivos `.env`, tokens, claves privadas, certificados ni credenciales.
+- No uses las credenciales demo fuera de un entorno local controlado.
+- En producción configurá `NODE_ENV=production`, `MONGODB_URI`, `JWT_SECRET`, `CLERK_SECRET_KEY` y `CORS_ORIGIN` con valores propios y seguros.
+- No configures `CORS_ORIGIN` vacío en producción: en ese caso Express acepta solicitudes desde cualquier origen.
+- El backend se niega a iniciar en producción si faltan `MONGODB_URI`, `JWT_SECRET` o `CLERK_SECRET_KEY` (según el modo de autenticación configurado).

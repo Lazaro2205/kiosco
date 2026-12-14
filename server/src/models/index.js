@@ -17,5 +17,6 @@ module.exports = {
     Note: require('./note'),
     LedgerEntry: require('./ledgerEntry'),
     Counter: require('./counter'),
-    Category: require('./category')
+    Category: require('./category'),
+    Role: require('./role')
 };

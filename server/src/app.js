@@ -22,6 +22,7 @@ const statsRoutes = require('./routes/stats.routes');
 const noteRoutes = require('./routes/note.routes');
 const accessRoutes = require('./routes/access.routes');
 const categoryRoutes = require('./routes/category.routes');
+const roleRoutes = require('./routes/role.routes');
 
 const app = express();
 
@@ -60,6 +61,8 @@ app.use('/api/notes', hybridAuth, checkAccess('notes'), noteRoutes);
 // El permiso 'access' se valida adentro de accessRoutes: /codes es de
 // lectura libre para cualquier logueado (arma el sidebar), el resto no.
 app.use('/api/access', hybridAuth, accessRoutes);
+// Roles y permisos: cada ruta declara su permiso con requirePermission.
+app.use('/api/roles', hybridAuth, roleRoutes);
 
 // --- Rutas del OPERARIO (JWT propio): caja, ventas, catálogo con stock ---
 app.use('/api/pos', operatorAuth, posRoutes);

@@ -31,7 +31,7 @@ async function operatorAuth(req, res, next) {
     try {
         // Filtra por empresa además de por id: el usuario tiene que ser de la
         // empresa que dice el token.
-        user = await User.findOne({ _id: payload.sub, orgId: payload.orgId }).select('active');
+        user = await User.findOne({ _id: payload.sub, orgId: payload.orgId }).select('active roleId');
     } catch (error) {
         // Un fallo de la base no es un token inválido: lo atiende el handler central.
         return next(error);
@@ -48,7 +48,9 @@ async function operatorAuth(req, res, next) {
         orgId: payload.orgId,
         branchId: payload.branchId,
         username: payload.username,
-        name: payload.name
+        name: payload.name,
+        // Rol actual del usuario (leído de la base, no del token): lo usa requirePermission.
+        roleId: user.roleId || null
     };
     req.orgId = req.operator.orgId;
     // req.tenantModels queda como puente hasta que organization.controller deje
