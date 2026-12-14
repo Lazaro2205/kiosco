@@ -3,7 +3,7 @@
 // de sucursal y el usuario: así los tests de separación prueban que lo único
 // que las distingue es el orgId.
 const bcrypt = require('bcrypt');
-const { Organization, Branch, User, Category, Supplier, Article } = require('../../src/models');
+const { Organization, Account, Branch, User, Category, Supplier, Article } = require('../../src/models');
 const { createPurchase } = require('../../src/services/purchase.service');
 
 /**
@@ -18,10 +18,16 @@ const { createPurchase } = require('../../src/services/purchase.service');
  * @param {Object} [opciones]
  * @param {boolean} [opciones.conStock=true]
  * @param {string} [opciones.usuario='juan']
+ * @param {string} [opciones.plan='esencial'] Plan del dueño. Por defecto uno
+ *   pago, para que los límites del plan gratis (tarjeta 4.3) no interfieran
+ *   con los demás tests.
  */
-async function crearEmpresa(code, { conStock = true, usuario = 'juan' } = {}) {
+async function crearEmpresa(code, { conStock = true, usuario = 'juan', plan = 'esencial' } = {}) {
+    await Account.create({ clerkUserId: `owner_${code}`, plan });
     const org = await Organization.create({
-        adminId: `admin_${code}`, name: `Empresa ${code}`, code, ownerClerkId: `owner_${code}`
+        name: `Empresa ${code}`, code,
+        owners: [{ clerkUserId: `owner_${code}`, email: `owner_${code.toLowerCase()}@test.local` }],
+        createdBy: `owner_${code}`
     });
     const orgId = org._id;
 

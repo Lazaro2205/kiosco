@@ -164,6 +164,37 @@
 .btn-cobrar:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .pos-aviso { text-align: center; color: var(--destructive); font-size: 0.78rem; font-weight: 600; margin: 8px 0 0; }
+
+/* --- Lector de código de barras --- */
+.pos-scan-aviso {
+    margin: 0 0 10px;
+    padding: 6px 10px;
+    border-radius: var(--radius-sm);
+    border: 1px dashed var(--border);
+    color: var(--muted-foreground);
+    font-size: 0.78rem;
+    font-weight: 600;
+    min-height: 1.9rem;
+    display: flex; align-items: center;
+}
+.pos-scan-aviso.ok { border-style: solid; border-color: var(--success); color: var(--success); }
+.pos-scan-aviso.error { border-style: solid; border-color: var(--destructive); color: var(--destructive); }
+
+.pos-qty { display: flex; align-items: center; gap: 4px; }
+.pos-qty span { min-width: 1.4rem; text-align: center; font-size: 0.85rem; font-weight: 700; color: var(--foreground); }
+.pos-cart-item-right .pos-qty button {
+    width: 24px; height: 24px; padding: 0;
+    border: 1px solid var(--border); border-radius: 6px;
+    background: var(--card, transparent); color: var(--foreground);
+    font-size: 0.95rem; line-height: 1;
+}
+.pos-cart-item-right .pos-qty button:disabled { opacity: 0.4; cursor: not-allowed; }
+
+.pos-atajo {
+    margin-left: 6px; padding: 1px 5px;
+    border: 1px solid currentColor; border-radius: 4px;
+    font-size: 0.65rem; opacity: 0.75;
+}
 .pos-empty { color: var(--muted-foreground); text-align: center; font-size: 0.9rem; padding: 20px 0; grid-column: 1/-1; }
 
 /* --- Modales --- */

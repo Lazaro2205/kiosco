@@ -3,7 +3,9 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 
 const { notFound, errorHandler } = require('./middlewares/error');
-const { ownerAuth, requireOrg } = require('./middlewares/devAuth');
+// El auth del propietario (Clerk, o devAuth solo en desarrollo) se elige en
+// middlewares/auth.js.
+const { ownerAuth } = require('./middlewares/auth');
 const { operatorAuth } = require('./middlewares/operatorAuth');
 const { hybridAuth } = require('./middlewares/hybridAuth');
 const { checkAccess } = require('./middlewares/checkAccess');
@@ -23,6 +25,14 @@ const categoryRoutes = require('./routes/category.routes');
 const roleRoutes = require('./routes/role.routes');
 
 const app = express();
+
+// Detrás de un proxy (lo normal en un deploy), req.ip sería siempre la IP
+// del proxy. TRUST_PROXY le dice a Express cuántos proxies saltear para ver
+// la IP real del cliente; la usa el freno del login de operarios.
+if (process.env.TRUST_PROXY) {
+    const valor = process.env.TRUST_PROXY;
+    app.set('trust proxy', /^\d+$/.test(valor) ? Number(valor) : valor);
+}
 
 const origenes = (process.env.CORS_ORIGIN || '').split(',').map(o => o.trim()).filter(Boolean);
 app.use(cors(origenes.length ? { origin: origenes } : {}));

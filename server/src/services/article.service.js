@@ -1,5 +1,7 @@
 const { Article, BranchStock, Category } = require('../models');
 const { AppError } = require('../middlewares/error');
+const { assertOrgCanAdd, orgTieneFuncion, assertOrgTieneFuncion } = require('./plan.service');
+const { lowStockArticleIds } = require('./stock.service');
 
 // Catálogo de artículos de una empresa. Las existencias viven en BranchStock
 // (son por sucursal), por eso getAllArticles les hace un overlay opcional.
@@ -85,17 +87,29 @@ const throwDuplicateError = (error) => {
 // ==========================================
 
 /**
- * Lista los artículos activos. Si se pasa branchId, agrega existencias
- * (stock y costo promedio) de esa sucursal a cada artículo.
+ * Lista los artículos activos. Si se pasa branchId, agrega existencias de
+ * esa sucursal a cada artículo: stock, costo promedio, unidades con costo
+ * pendiente, stock mínimo y, en planes pagos, la marca lowStock.
  * @param {string} orgId Empresa.
  * @param {string} [branchId] Sucursal para la que se quiere ver el stock.
  * @param {number} [page=1] Página a obtener.
  * @param {number} [limit=10] Cantidad de artículos por página.
+ * @param {Object} [opciones]
+ * @param {boolean|string} [opciones.lowStock] true = solo los que están en su mínimo o por debajo (planes pagos, necesita branchId).
  * @returns {Promise<Object>} { items, total, totalPages }
+ * @throws {Error} 400 si se filtra por bajo stock sin sucursal; 403 PLAN_FEATURE en el plan gratuito.
  */
-const getAllArticles = async (orgId, branchId, page = 1, limit = 10) => {
+const getAllArticles = async (orgId, branchId, page = 1, limit = 10, { lowStock } = {}) => {
     const skip = (page - 1) * limit;
     const filtro = { orgId, active: true };
+
+    // Filtro "solo bajo stock" (tarjeta 3.2): función de planes pagos.
+    if (lowStock === true || lowStock === 'true') {
+        if (!branchId) throw new AppError(400, 'El filtro de bajo stock necesita la sucursal (branchId)');
+        await assertOrgTieneFuncion(orgId, 'avisosStock', 'El filtro de bajo stock');
+        filtro._id = { $in: await lowStockArticleIds(orgId, branchId) };
+    }
+    const avisos = branchId ? await orgTieneFuncion(orgId, 'avisosStock') : false;
 
     const [articles, total] = await Promise.all([
         Article.find(filtro).sort({ name: 1 }).skip(skip).limit(limit).lean(),
@@ -110,6 +124,9 @@ const getAllArticles = async (orgId, branchId, page = 1, limit = 10) => {
             const s = porArticulo.get(a._id.toString());
             a.stock = s?.quantity ?? 0;
             a.avgCost = s?.avgCost ?? 0;
+            a.pendingCostQty = s?.pendingCostQty ?? 0;
+            a.minStock = s?.minStock ?? null;
+            if (avisos) a.lowStock = a.minStock !== null && a.stock <= a.minStock;
         }
     }
 
@@ -129,12 +146,18 @@ const getAllArticles = async (orgId, branchId, page = 1, limit = 10) => {
  * @returns {Promise<Array>} Artículos activos con stock de esa sucursal.
  */
 const getArticlesForBranch = async (orgId, branchId) => {
-    const [articles, stocks] = await Promise.all([
+    const [articles, stocks, avisos] = await Promise.all([
         Article.find({ orgId, active: true }).sort({ name: 1 }).lean(),
-        BranchStock.find({ orgId, branchId }).lean()
+        BranchStock.find({ orgId, branchId }).lean(),
+        orgTieneFuncion(orgId, 'avisosStock')
     ]);
-    const porArticulo = new Map(stocks.map(s => [s.articleId.toString(), s.quantity]));
-    for (const a of articles) a.stock = porArticulo.get(a._id.toString()) ?? 0;
+    const porArticulo = new Map(stocks.map(s => [s.articleId.toString(), s]));
+    for (const a of articles) {
+        const s = porArticulo.get(a._id.toString());
+        a.stock = s?.quantity ?? 0;
+        // Marca de bajo stock (tarjeta 3.2): solo planes pagos.
+        if (avisos) a.lowStock = s?.minStock != null && a.stock <= s.minStock;
+    }
     return withCategoryNames(orgId, articles);
 };
 
@@ -159,7 +182,18 @@ const createArticle = async (orgId, { code, barcode, name, description, category
         throw new AppError(400, 'Precio de venta inválido');
     }
 
+    await assertOrgCanAdd(orgId, 'articles');   // plan gratis: 25 productos (tarjeta 4.3)
+
     const cleanBarcode = barcode && String(barcode).trim() ? String(barcode).trim() : undefined;
+    // El índice único de barcode ya frena duplicados, pero acá se valida antes
+    // para decir con qué artículo choca: dos artículos con el mismo código de
+    // barras harían que el lector agregue uno u otro al azar.
+    if (cleanBarcode) {
+        const existente = await Article.findOne({ orgId, barcode: cleanBarcode, active: true }).select('name').lean();
+        if (existente) {
+            throw new AppError(400, `Ya existe un artículo con ese código de barras (${existente.name})`);
+        }
+    }
     const catId = await resolveCategoryId(orgId, { categoryId, category });
 
     try {
@@ -198,6 +232,10 @@ const createArticle = async (orgId, { code, barcode, name, description, category
  */
 const updateArticle = async (orgId, id, data) => {
     const { code, barcode, name, description, unit, salePrice, imageUrl, image_url, image, active } = data;
+    // Reactivar un artículo cuenta como sumar uno (límite del plan, tarjeta 4.3).
+    if (active === true && await Article.exists({ _id: id, orgId, active: false })) {
+        await assertOrgCanAdd(orgId, 'articles');
+    }
     const cleanBarcode = barcode && String(barcode).trim() ? String(barcode).trim() : undefined;
 
     const set = {

@@ -11,7 +11,11 @@ const ACCESS_CODES = [
     { code: 'notes', label: 'Notas' },
     { code: 'stats', label: 'Estadísticas' },
     { code: 'users', label: 'Operarios' },
-    { code: 'access', label: 'Gestión de accesos' }
+    { code: 'access', label: 'Gestión de accesos' },
+    // PROVISORIO (tarjeta 3.2): ingreso rápido de mercadería desde la caja.
+    // Cuando exista el catálogo de permisos (tarjeta 2.1 de Tobi) pasa a ser
+    // el permiso stock.ingreso_rapido.
+    { code: 'stock_ingreso_rapido', label: 'Ingreso rápido de stock' }
 ];
 
 const ACCESS_CODE_VALUES = ACCESS_CODES.map(a => a.code);

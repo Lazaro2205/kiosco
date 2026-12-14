@@ -1,5 +1,7 @@
 const express = require('express');
-const { getAll, create, update, deactivate, setStock } = require('../controllers/article.controller');
+const {
+    getAll, create, update, deactivate, setStock, getMovements, getLowStockList
+} = require('../controllers/article.controller');
 
 const router = express.Router();
 
@@ -8,8 +10,16 @@ const router = express.Router();
 
 // Catálogo del propietario. ?branchId=... agrega existencias de esa sucursal.
 router.get('/', getAll);
+// Historial de movimientos de stock (tarjeta 3.1).
+// Filtros: ?branchId&articleId&type&from&to&page&limit
+router.get('/stock-movements', getMovements);
+// Lista de faltantes de una sucursal (tarjeta 3.2, planes pagos). ?branchId
+router.get('/low-stock', getLowStockList);
 router.post('/', create);
 router.put('/:id', update);
+// Ajuste manual: { branchId, quantity } fija el valor; { branchId, increment,
+// unitCost } suma (el costo es obligatorio al sumar) o resta; { branchId,
+// minStock } guarda el stock mínimo. Opcional: reason (motivo, queda en el historial).
 router.patch('/:id/stock', setStock);
 router.delete('/:id', deactivate);
 

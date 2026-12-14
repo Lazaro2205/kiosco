@@ -8,6 +8,7 @@
     "dev": "node --watch src/index.js",
     "seed": "node src/scripts/seed.js",
     "seed:reset": "node src/scripts/seed.js --reset",
+    "plan": "node src/scripts/plan.js",
     "pretest": "node tests/helpers/prepararMongo.js",
     "test": "node --test"
   },
