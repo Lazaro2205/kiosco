@@ -22,7 +22,7 @@ counterSchema.statics.next = async function (orgId, key, session) {
     const doc = await this.findOneAndUpdate(
         { orgId, key },
         { $inc: { seq: 1 } },
-        { new: true, upsert: true, session }
+        { returnDocument: 'after', upsert: true, session }
     );
     return doc.seq;
 };

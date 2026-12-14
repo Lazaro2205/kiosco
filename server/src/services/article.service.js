@@ -38,7 +38,7 @@ const resolveCategoryId = async (orgId, { categoryId, category }) => {
         const cat = await Category.findOneAndUpdate(
             filtro,
             { $setOnInsert: { orgId, name: nombre, requiereVencimiento: false } },
-            { new: true, upsert: true }
+            { returnDocument: 'after', upsert: true }
         );
         return cat._id;
     } catch (error) {
@@ -265,7 +265,7 @@ const updateArticle = async (orgId, id, data) => {
         const article = await Article.findOneAndUpdate(
             { orgId, _id: id },
             updateDoc,
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
         if (!article) throw new AppError(404, 'Artículo no encontrado');
         const [conNombre] = await withCategoryNames(orgId, [article.toObject()]);
@@ -290,7 +290,7 @@ const deactivateArticle = async (orgId, id) => {
     const article = await Article.findOneAndUpdate(
         { orgId, _id: id },
         { active: false },
-        { new: true }
+        { returnDocument: 'after' }
     );
     if (!article) throw new AppError(404, 'Artículo no encontrado');
 };

@@ -60,7 +60,7 @@ const setOperatorAccess = async (orgId, operatorId, code, enabled) => {
 
     // Filtra por empresa: con findByIdAndUpdate un dueño podía cambiar los
     // permisos de un operario de otra empresa conociendo su id.
-    const operator = await User.findOneAndUpdate({ _id: operatorId, orgId }, update, { new: true })
+    const operator = await User.findOneAndUpdate({ _id: operatorId, orgId }, update, { returnDocument: 'after' })
         .select('-passwordHash');
 
     if (!operator) throw new AppError(404, 'Operario no encontrado');

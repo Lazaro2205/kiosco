@@ -28,6 +28,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Cambiado
 
+- Mongoose 8 → 9.13.5 (driver de MongoDB 7.9): cierra las 2 vulnerabilidades críticas que quedaban en producción. Requiere Node.js 20.19 o superior. `findOneAndUpdate` usa `returnDocument` en vez de la opción `new`, que Mongoose 9 da por vieja.
 - El cierre de caja espera apertura + ventas en efectivo sin las anuladas − devoluciones en efectivo de esa caja (3.3).
 - Las estadísticas no cuentan las ventas anuladas (ni ingreso, ni ticket, ni costo) ni su egreso inverso. El margen descuenta lo devuelto y suma como costo lo que volvió dañado; el resumen trae `devuelto` y `perdidaDanados` (3.3).
 - El ingreso manual de stock con `increment` positivo exige `unitCost` y recalcula el costo promedio (3.2).

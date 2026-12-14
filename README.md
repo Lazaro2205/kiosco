@@ -80,7 +80,7 @@ La **v1 cubre lo del plan Esencial**; la IA y el cobro quedan para después. Sin
 ### Requisitos
 
 - **Git**
-- **Node.js 20 o superior** (`node -v` para chequearlo) con **npm**. Usá npm, no pnpm: el repo es un workspace de npm y el lockfile es `package-lock.json`.
+- **Node.js 20.19 o superior** (`node -v` para chequearlo; lo pide Mongoose 9) con **npm**. Usá npm, no pnpm: el repo es un workspace de npm y el lockfile es `package-lock.json`.
 - Opcional: una cuenta de **MongoDB Atlas** (si no, se usa una base en memoria).
 
 ### 1. Clonar e instalar

@@ -70,7 +70,7 @@ const updateCategory = async (orgId, id, { name, requiereVencimiento }) => {
     if (requiereVencimiento !== undefined) updates.requiereVencimiento = !!requiereVencimiento;
 
     const updated = await Category.findOneAndUpdate(
-        { _id: id, orgId }, updates, { new: true, runValidators: true }
+        { _id: id, orgId }, updates, { returnDocument: 'after', runValidators: true }
     );
     if (!updated) throw new AppError(404, 'Categoría no encontrada');
     return updated;
@@ -95,7 +95,7 @@ const toggleCategoryActive = async (orgId, id, active) => {
     const cat = await Category.findOneAndUpdate(
         { _id: id, orgId },
         { active: !!active },
-        { new: true }
+        { returnDocument: 'after' }
     );
     if (!cat) throw new AppError(404, 'Categoría no encontrada');
     return cat;

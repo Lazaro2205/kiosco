@@ -96,13 +96,13 @@ const setOwnerPlan = async ({ clerkUserId, email }, plan) => {
         return Account.findOneAndUpdate(
             { clerkUserId },
             { $set: { plan }, $setOnInsert: { clerkUserId } },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
         );
     }
     const account = await Account.findOneAndUpdate(
         { email: String(email || '').toLowerCase().trim() },
         { $set: { plan } },
-        { new: true }
+        { returnDocument: 'after' }
     );
     if (!account) throw new AppError(404, 'No hay ningún dueño con ese email (tiene que haber entrado al menos una vez)');
     return account;

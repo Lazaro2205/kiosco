@@ -57,7 +57,7 @@ const updateBranch = async (orgId, id, { name, address, phone }) => {
     const branch = await Branch.findOneAndUpdate(
         { _id: id, orgId },
         { name, address, phone },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     );
     if (!branch) throw new AppError(404, 'Sucursal no encontrada');
     return branch;
@@ -79,7 +79,7 @@ const deactivateBranch = async (orgId, id) => {
     const branch = await Branch.findOneAndUpdate(
         { _id: id, orgId },
         { active: false },
-        { new: true }
+        { returnDocument: 'after' }
     );
     if (!branch) throw new AppError(404, 'Sucursal no encontrada');
     // La desasignamos de los operarios de esta empresa para que no aparezca al loguear.

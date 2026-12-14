@@ -100,7 +100,7 @@ const updateUser = async (orgId, id, { name, branchIds, active, newPassword }) =
     const user = await User.findOneAndUpdate(
         { _id: id, orgId },
         update,
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     ).select('-passwordHash');
 
     if (!user) throw new AppError(404, 'Operario no encontrado');

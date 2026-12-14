@@ -52,7 +52,7 @@ const acotarPendientes = (stock) => {
 const stockDeSucursal = (orgId, branchId, articleId, session) => BranchStock.findOneAndUpdate(
     { orgId, branchId, articleId },
     { $setOnInsert: { quantity: 0, avgCost: 0, pendingCostQty: 0 } },
-    { new: true, upsert: true, session }
+    { returnDocument: 'after', upsert: true, session }
 );
 
 // ==========================================
@@ -113,7 +113,7 @@ const removeStockForSale = async (orgId, { branchId, articleId, articleName, qua
     const stock = await BranchStock.findOneAndUpdate(
         { orgId, branchId, articleId, quantity: { $gte: quantity } },
         { $inc: { quantity: -quantity } },
-        { new: true, session }
+        { returnDocument: 'after', session }
     );
     if (!stock) {
         const actual = await BranchStock.findOne({ orgId, branchId, articleId }).session(session).lean();
@@ -251,12 +251,12 @@ const setStockManual = async (orgId, { branchId, articleId, quantity, reason, by
     await validarArticuloYSucursal(orgId, articleId, branchId);
 
     return enTransaccion(async (session) => {
-        // new: false devuelve lo que había antes: así la diferencia es exacta
+        // returnDocument: 'before' devuelve lo que había antes: así la diferencia es exacta
         // aunque haya ventas registrándose al mismo tiempo.
         const anterior = await BranchStock.findOneAndUpdate(
             { orgId, branchId, articleId },
             { $set: { quantity: qty }, $setOnInsert: { avgCost: 0 } },
-            { new: false, upsert: true, session }
+            { returnDocument: 'before', upsert: true, session }
         );
         const diferencia = qty - (anterior ? anterior.quantity : 0);
         const stock = await BranchStock.findOne({ orgId, branchId, articleId }).session(session);
@@ -318,7 +318,7 @@ const incrementStockManual = async (orgId, { branchId, articleId, quantity, unit
             stock = await BranchStock.findOneAndUpdate(
                 { orgId, branchId, articleId, quantity: { $gte: -qty } },
                 { $inc: { quantity: qty } },
-                { new: true, session }
+                { returnDocument: 'after', session }
             );
             if (!stock) {
                 throw new AppError(409, 'No hay stock suficiente para dar de baja esa cantidad', 'OUT_OF_STOCK');
@@ -501,7 +501,7 @@ const setMinStock = async (orgId, { branchId, articleId, minStock }) => {
     return BranchStock.findOneAndUpdate(
         { orgId, branchId, articleId },
         { $set: { minStock: minimo }, $setOnInsert: { quantity: 0, avgCost: 0, pendingCostQty: 0 } },
-        { new: true, upsert: true }
+        { returnDocument: 'after', upsert: true }
     );
 };
 

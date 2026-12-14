@@ -67,7 +67,7 @@ const updateSupplier = async (orgId, id, { name, contactName, phone, email, addr
     const supplier = await Supplier.findOneAndUpdate(
         { _id: id, orgId },
         { name, contactName, phone, email, address, cuit, notes },
-        { new: true, runValidators: true }
+        { returnDocument: 'after', runValidators: true }
     );
     if (!supplier) throw new AppError(404, 'Proveedor no encontrado');
     return supplier;
@@ -89,7 +89,7 @@ const deactivateSupplier = async (orgId, id) => {
     const supplier = await Supplier.findOneAndUpdate(
         { _id: id, orgId },
         { active: false },
-        { new: true }
+        { returnDocument: 'after' }
     );
     if (!supplier) throw new AppError(404, 'Proveedor no encontrado');
 };
