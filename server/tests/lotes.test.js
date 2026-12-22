@@ -104,7 +104,11 @@ describe('Lotes y vencimientos', () => {
         });
 
         it('una compra en revisión crea el lote recién al confirmarse', async () => {
-            const compra = await comprarYogur(6, '2030-06-15', { review: { reason: 'Precio dudoso' } });
+            // review va en la compra, no en el renglón.
+            const compra = await comprar(
+                [{ articleId: yogur()._id, quantity: 6, unitCost: 1500, fechaVencimiento: '2030-06-15' }],
+                { review: { reason: 'Precio dudoso' } }
+            );
             assert.equal(compra.status, 'en_revision');
             assert.equal(await StockLot.countDocuments({ orgId: e.orgId }), 0);
             await confirmPurchase(e.orgId, DUENO, compra._id, { note: 'Precio confirmado' });
