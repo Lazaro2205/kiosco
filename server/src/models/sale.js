@@ -4,7 +4,8 @@ const { PAYMENT_METHODS, SALE_STATUS } = require('../config/constants');
 // Venta registrada por un operario dentro de una caja abierta.
 // Cada ítem guarda costAtSale (costo promedio al momento de vender): eso
 // permite calcular el margen real con costeo promedio ponderado aunque el
-// costo cambie después. El bloque fiscal deja el modelo listo para AFIP/ARCA
+// costo cambie después. Los ítems de artículos con lotes guardan de qué
+// lotes salieron (tarjeta 4.1). El bloque fiscal deja el modelo listo para AFIP/ARCA
 // sin migraciones: hoy los comprobantes son internos (tipo 'X').
 const saleItemSchema = new Schema({
     articleId: { type: Schema.Types.ObjectId, ref: 'Article', required: true },
@@ -20,7 +21,22 @@ const saleItemSchema = new Schema({
     // devolvieron, y de esas cuántas vinieron dañadas (no volvieron al stock).
     // Nunca pueden superar quantity.
     returnedQty: { type: Number, default: 0, min: 0 },
-    returnedDamagedQty: { type: Number, default: 0, min: 0 }
+    returnedDamagedQty: { type: Number, default: 0, min: 0 },
+    // Lotes (tarjeta 4.1): de qué lotes salieron las unidades, para que una
+    // anulación o devolución vuelva al mismo lote. Lo que no figura salió del
+    // stock sin lote. returnedQty cuenta lo ya devuelto de cada lote.
+    lots: {
+        type: [{
+            lotId: { type: Schema.Types.ObjectId, ref: 'StockLot', required: true },
+            expiresAt: { type: Date },
+            quantity: { type: Number, required: true, min: 0 },
+            returnedQty: { type: Number, default: 0, min: 0 }
+        }],
+        default: undefined
+    },
+    // true si alguna unidad salió de un lote ya vencido: la góndola no
+    // coincide con el sistema (tarjeta 4.1). No bloquea la venta.
+    expiredLot: { type: Boolean }
 }, { _id: false });
 
 // Quién anuló la venta, cuándo y por qué (tarjeta 3.3).

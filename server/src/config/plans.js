@@ -17,20 +17,21 @@ const PLANS = {
         },
         // Funciones que el plan incluye o no (además de los límites).
         funciones: {
-            avisosStock: false  // stock mínimo: marca, filtro, faltantes y aviso (tarjeta 3.2)
+            avisosStock: false,        // stock mínimo: marca, filtro, faltantes y aviso (tarjeta 3.2)
+            avisosVencimiento: false   // lista de lo que vence y aviso en la venta (tarjeta 4.1)
         }
     },
     esencial: {
         nombre: 'Esencial',
         precio: 19999,
         limites: { organizations: null, branches: null, articles: null, operators: null },
-        funciones: { avisosStock: true }
+        funciones: { avisosStock: true, avisosVencimiento: true }
     },
     plus: {
         nombre: 'Plus',
         precio: 29999,
         limites: { organizations: null, branches: null, articles: null, operators: null },
-        funciones: { avisosStock: true }
+        funciones: { avisosStock: true, avisosVencimiento: true }
     }
 };
 

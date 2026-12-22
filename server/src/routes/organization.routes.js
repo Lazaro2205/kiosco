@@ -1,7 +1,8 @@
 const express = require('express');
 const { requireOrg } = require('../middlewares/auth');
 const {
-    getMine, bootstrap, getPlan, getOwners, invite, cancelInvite, removeOwner
+    getMine, bootstrap, getPlan, getOwners, invite, cancelInvite, removeOwner,
+    getSettings, updateSettings
 } = require('../controllers/organization.controller');
 
 const router = express.Router();
@@ -23,5 +24,9 @@ router.get('/owners', requireOrg, getOwners);
 router.post('/owners/invitations', requireOrg, invite);                // body { email }
 router.delete('/owners/invitations/:id', requireOrg, cancelInvite);
 router.delete('/owners/:clerkUserId', requireOrg, removeOwner);       // también para salir uno mismo
+
+// Ajustes de la empresa elegida (tarjeta 4.1): { diasAvisoVencimiento }.
+router.get('/settings', requireOrg, getSettings);
+router.patch('/settings', requireOrg, updateSettings);
 
 module.exports = router;

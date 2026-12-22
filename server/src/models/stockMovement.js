@@ -9,7 +9,8 @@ const { STOCK_MOVEMENT_TYPES } = require('../config/constants');
 // (suma sin compra, ej. con el escáner), baja (resta sin venta) e
 // ingreso_rapido (el operario carga desde la caja mercadería que no estaba
 // en el sistema, tarjeta 3.2), anulacion y devolucion (vuelve stock de una
-// venta anulada o devuelta, tarjeta 3.3).
+// venta anulada o devuelta, tarjeta 3.3) y vencimiento (baja de lo vencido
+// de un lote, tarjeta 4.1).
 const stockMovementSchema = new Schema({
     orgId: { type: Schema.Types.ObjectId, ref: 'Organization', required: true },
     branchId: { type: Schema.Types.ObjectId, ref: 'Branch', required: true },
@@ -33,6 +34,9 @@ const stockMovementSchema = new Schema({
     purchaseId: { type: Schema.Types.ObjectId, ref: 'Purchase' },
     saleId: { type: Schema.Types.ObjectId, ref: 'Sale' },
     saleReturnId: { type: Schema.Types.ObjectId, ref: 'SaleReturn' },
+    // Lote al que entraron las unidades (compra, ingreso) o del que salieron
+    // (vencimiento, baja de un lote elegido). Tarjeta 4.1.
+    lotId: { type: Schema.Types.ObjectId, ref: 'StockLot' },
     // Ingreso rápido (tarjeta 3.2): costPending = entró sin costo y espera que
     // una compra lo vincule. Al vincularse pasa a false, toma el costo de la
     // compra y guarda purchaseId y resolvedAt.

@@ -93,14 +93,14 @@ describe('Historial de stock', () => {
             assert.equal(await StockMovement.countDocuments({ orgId: e.orgId, type: 'venta' }), 0);
         });
 
-        it('si la compra falla (falta el lote) no queda ningún movimiento', async () => {
+        it('si la compra falla (falta el vencimiento) no queda ningún movimiento', async () => {
             const antes = await StockMovement.countDocuments({ orgId: e.orgId });
             await assert.rejects(
                 createPurchase(e.orgId, DUENO, {
                     branchId: e.branch._id, paymentMethod: 'efectivo',
                     items: [
                         { articleId: e.articles.coca._id, quantity: 1, unitCost: 1000 },
-                        { articleId: e.articles.yogur._id, quantity: 1, unitCost: 1500, fechaVencimiento: '2030-01-01' }
+                        { articleId: e.articles.yogur._id, quantity: 1, unitCost: 1500, lote: 'L-9' }
                     ]
                 }),
                 { status: 400 }

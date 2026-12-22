@@ -2,8 +2,10 @@ const {
     getAllArticles, getArticlesForBranch, createArticle, updateArticle, deactivateArticle
 } = require('../services/article.service');
 const {
-    setStockManual, incrementStockManual, getStockMovements, setMinStock, getLowStock, quickEntry
+    setStockManual, incrementStockManual, getStockMovements, setMinStock, getLowStock, quickEntry,
+    expireLot, getExpiring
 } = require('../services/stock.service');
+const { getLots } = require('../services/lot.service');
 const { respondError } = require('../utils/logger');
 const { actorDesdeRequest } = require('../utils/actor');
 
@@ -74,7 +76,7 @@ const deactivate = async (req, res) => {
 
 const setStock = async (req, res) => {
     try {
-        const { branchId, quantity, increment, unitCost, reason, minStock } = req.body;
+        const { branchId, quantity, increment, unitCost, reason, minStock, expiresAt, lotCode, lotId } = req.body;
         if (!branchId || (quantity === undefined && increment === undefined && minStock === undefined)) {
             return res.status(400).json({ success: false, message: 'Faltan branchId y quantity, increment o minStock' });
         }
@@ -87,7 +89,9 @@ const setStock = async (req, res) => {
         const datos = { branchId, articleId: req.params.id, reason, by: actorDesdeRequest(req) };
         let data;
         if (increment !== undefined) {
-            data = await incrementStockManual(req.orgId, { ...datos, quantity: increment, unitCost });
+            // Lotes (tarjeta 4.1): al sumar, expiresAt y lotCode lo ponen en un
+            // lote; al restar, lotId elige de qué lote sale.
+            data = await incrementStockManual(req.orgId, { ...datos, quantity: increment, unitCost, expiresAt, lotCode, lotId });
         } else if (quantity !== undefined) {
             data = await setStockManual(req.orgId, { ...datos, quantity });
         }
@@ -125,9 +129,9 @@ const getLowStockList = async (req, res) => {
 // Body: { articleId, quantity, unitCost?, reason? }
 const quickEntryOperator = async (req, res) => {
     try {
-        const { articleId, quantity, unitCost, reason } = req.body;
+        const { articleId, quantity, unitCost, reason, expiresAt, lotCode } = req.body;
         const data = await quickEntry(req.orgId, {
-            branchId: req.operator.branchId, articleId, quantity, unitCost, reason,
+            branchId: req.operator.branchId, articleId, quantity, unitCost, reason, expiresAt, lotCode,
             by: actorDesdeRequest(req)
         });
         res.status(201).json({ success: true, data });
@@ -136,7 +140,70 @@ const quickEntryOperator = async (req, res) => {
     }
 };
 
+// ==========================================
+// LOTES Y VENCIMIENTOS (tarjeta 4.1)
+// ==========================================
+
+// Lotes con unidades de una sucursal (?branchId, obligatorio) o de un
+// artículo (?articleId), con el stock sin lote de cada artículo.
+const getLotsList = async (req, res) => {
+    try {
+        const data = await getLots(req.orgId, { branchId: req.query.branchId, articleId: req.query.articleId });
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'articles.getLots' });
+    }
+};
+
+// Lo que vence en los próximos días y lo ya vencido (planes pagos).
+// ?branchId (opcional) &days (si falta, los de la empresa).
+const getExpiringList = async (req, res) => {
+    try {
+        const data = await getExpiring(req.orgId, { branchId: req.query.branchId, days: req.query.days });
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'articles.getExpiring' });
+    }
+};
+
+// Baja por vencimiento de un lote. Body: { quantity?, reason? }.
+const expire = async (req, res) => {
+    try {
+        const { quantity, reason } = req.body || {};
+        const data = await expireLot(req.orgId, {
+            lotId: req.params.lotId, quantity, reason, by: actorDesdeRequest(req)
+        });
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'articles.expireLot', inputs: req.body });
+    }
+};
+
+// Lo mismo desde la caja: solo lotes de la sucursal del operario.
+const getLotsOperator = async (req, res) => {
+    try {
+        const data = await getLots(req.orgId, { branchId: req.operator.branchId, articleId: req.query.articleId });
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'pos.getLots' });
+    }
+};
+
+const expireOperator = async (req, res) => {
+    try {
+        const { quantity, reason } = req.body || {};
+        const data = await expireLot(req.orgId, {
+            lotId: req.params.lotId, quantity, reason,
+            branchId: req.operator.branchId, by: actorDesdeRequest(req)
+        });
+        res.json({ success: true, data });
+    } catch (error) {
+        respondError(res, error, { context: 'pos.expireLot', inputs: req.body });
+    }
+};
+
 module.exports = {
     getAll, getForOperator, create, update, deactivate, setStock, getMovements,
-    getLowStockList, quickEntryOperator
+    getLowStockList, quickEntryOperator,
+    getLotsList, getExpiringList, expire, getLotsOperator, expireOperator
 };

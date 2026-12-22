@@ -273,6 +273,49 @@ const fillOwnerEmail = async (clerkUserId, email) => {
     );
 };
 
+// ==========================================
+// AJUSTES DE LA EMPRESA
+// ==========================================
+
+/** Días de aviso de vencimiento si la empresa no eligió otros (tarjeta 4.1). */
+const DIAS_AVISO_DEFAULT = 7;
+
+/**
+ * Ajustes de la empresa, con los valores por defecto completos.
+ * @param {string} orgId
+ * @returns {Promise<{ diasAvisoVencimiento: number }>}
+ */
+const getSettings = async (orgId) => {
+    requireOrgId(orgId);
+    const org = await Organization.findById(orgId).select('settings').lean();
+    if (!org) throw new AppError(404, 'Empresa no encontrada');
+    const s = org.settings || {};
+    return {
+        diasAvisoVencimiento: Number.isInteger(s.diasAvisoVencimiento) ? s.diasAvisoVencimiento : DIAS_AVISO_DEFAULT
+    };
+};
+
+/**
+ * Cambia ajustes de la empresa. Solo los que vienen.
+ * @param {string} orgId
+ * @param {Object} data { diasAvisoVencimiento? (entero de 0 a 365) }
+ * @returns {Promise<Object>} Los ajustes como quedaron.
+ * @throws {Error} 400 si un valor es inválido.
+ */
+const updateSettings = async (orgId, { diasAvisoVencimiento } = {}) => {
+    requireOrgId(orgId);
+    const set = {};
+    if (diasAvisoVencimiento !== undefined) {
+        const dias = Number(diasAvisoVencimiento);
+        if (diasAvisoVencimiento === null || diasAvisoVencimiento === '' || !Number.isInteger(dias) || dias < 0 || dias > 365) {
+            throw new AppError(400, 'Los días de aviso deben ser un número entero entre 0 y 365');
+        }
+        set['settings.diasAvisoVencimiento'] = dias;
+    }
+    if (Object.keys(set).length) await Organization.updateOne({ _id: orgId }, { $set: set });
+    return getSettings(orgId);
+};
+
 module.exports = {
     findOrganizationsOfOwner,
     resolveOrganizationForOwner,
@@ -283,5 +326,7 @@ module.exports = {
     cancelInvitation,
     removeOwner,
     acceptPendingInvitations,
-    fillOwnerEmail
+    fillOwnerEmail,
+    getSettings,
+    updateSettings
 };

@@ -6,11 +6,11 @@ const PAYMENT_METHODS = ['efectivo', 'transferencia', 'mercadopago', 'tarjeta'];
 // zona horaria corra el server.
 const TIMEZONE = 'America/Argentina/Cordoba';
 
-// Tipos de movimiento de stock (tarjetas 3.1, 3.2 y 3.3). La 4.1 suma el
-// suyo (vencimiento).
+// Tipos de movimiento de stock (tarjetas 3.1, 3.2, 3.3 y 4.1).
 // anulacion: vuelve el stock de una venta anulada. devolucion: vuelve el
-// stock de lo que el cliente devolvió en buen estado.
-const STOCK_MOVEMENT_TYPES = ['compra', 'venta', 'ajuste', 'ingreso_manual', 'baja', 'ingreso_rapido', 'anulacion', 'devolucion'];
+// stock de lo que el cliente devolvió en buen estado. vencimiento: baja de
+// unidades vencidas de un lote, como pérdida al costo.
+const STOCK_MOVEMENT_TYPES = ['compra', 'venta', 'ajuste', 'ingreso_manual', 'baja', 'ingreso_rapido', 'anulacion', 'devolucion', 'vencimiento'];
 
 // Estados de una venta (tarjeta 3.3). anulada = corregida por error en el
 // mismo turno: queda guardada pero no cuenta en el cierre ni en estadísticas.

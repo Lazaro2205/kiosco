@@ -77,32 +77,31 @@ describe('Compras', () => {
         assert.equal(compra.items[0].fechaVencimiento.toISOString().slice(0, 10), '2030-06-15');
     });
 
-    it('si falta el lote no guarda nada de la compra (ni el stock de los otros artículos)', async () => {
+    it('si falta el vencimiento no guarda nada de la compra (ni el stock de los otros artículos)', async () => {
         await assert.rejects(
             createPurchase(e.orgId, 'test', {
                 branchId: e.branch._id, paymentMethod: 'efectivo',
                 items: [
                     { articleId: e.articles.coca._id, quantity: 10, unitCost: 1000 },
-                    { articleId: e.articles.yogur._id, quantity: 6, unitCost: 1500, fechaVencimiento: '2030-06-15' }
+                    { articleId: e.articles.yogur._id, quantity: 6, unitCost: 1500, lote: 'L-1' }
                 ]
             }),
-            { status: 400, message: /lote/ }
+            { status: 400, message: /vencimiento/ }
         );
 
-        // La Coca se procesó antes que el yogur: la transacción la tiene que deshacer.
+        // La Coca vino antes que el yogur: la transacción la tiene que deshacer.
         assert.equal(await stockDe(e, e.articles.coca), null);
         assert.equal(await Purchase.countDocuments({ orgId: e.orgId }), 0);
         assert.equal(await LedgerEntry.countDocuments({ orgId: e.orgId }), 0);
     });
 
-    it('si falta el vencimiento también la rechaza', async () => {
-        await assert.rejects(
-            createPurchase(e.orgId, 'test', {
-                branchId: e.branch._id, paymentMethod: 'efectivo',
-                items: [{ articleId: e.articles.yogur._id, quantity: 6, unitCost: 1500, lote: 'L-1' }]
-            }),
-            { status: 400, message: /vencimiento/ }
-        );
+    it('el código de lote es opcional: las boletas no lo traen (tarjeta 4.1)', async () => {
+        const compra = await createPurchase(e.orgId, 'test', {
+            branchId: e.branch._id, paymentMethod: 'efectivo',
+            items: [{ articleId: e.articles.yogur._id, quantity: 6, unitCost: 1500, lote: '   ', fechaVencimiento: '2030-06-15' }]
+        });
+        assert.equal(compra.items[0].lote, undefined);
+        assert.equal(compra.status, 'confirmada');
     });
 
     it('valida método de pago, sucursal, ítems, cantidad y costo', async () => {

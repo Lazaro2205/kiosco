@@ -20,7 +20,10 @@ const ACCESS_CODES = [
     // el cajero corrija sus errores pero no que devuelva plata. Pasan a ser
     // los permisos ventas.anular y ventas.devolver en la 2.1.
     { code: 'ventas_anular', label: 'Anular ventas del turno' },
-    { code: 'ventas_devolver', label: 'Devoluciones de ventas' }
+    { code: 'ventas_devolver', label: 'Devoluciones de ventas' },
+    // PROVISORIO (tarjeta 4.1): dar de baja lo vencido desde la caja. Pasa a
+    // ser el permiso stock.vencimientos de la 2.1.
+    { code: 'stock_vencimientos', label: 'Baja de mercadería vencida' }
 ];
 
 const ACCESS_CODE_VALUES = ACCESS_CODES.map(a => a.code);

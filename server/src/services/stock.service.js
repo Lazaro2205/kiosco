@@ -1,11 +1,13 @@
 const mongoose = require('mongoose');
-const { BranchStock, StockMovement, Article, Branch, CashSession } = require('../models');
+const { BranchStock, StockMovement, StockLot, Article, Branch, CashSession } = require('../models');
 const { AppError } = require('../middlewares/error');
 const { requireOrgId } = require('../utils/orgScope');
 const { normalizarActor } = require('../utils/actor');
-const { parseDateFilter } = require('../utils/dates');
-const { STOCK_MOVEMENT_TYPES } = require('../config/constants');
+const { parseDateFilter, dayRange } = require('../utils/dates');
+const { STOCK_MOVEMENT_TYPES, TIMEZONE } = require('../config/constants');
 const { orgTieneFuncion, assertOrgTieneFuncion } = require('./plan.service');
+const lots = require('./lot.service');
+const { getSettings } = require('./organization.service');
 
 // Lógica de existencias por sucursal, costeo promedio ponderado e historial.
 // Compras y ventas llaman a estas funciones dentro de su transacción; los
@@ -16,6 +18,9 @@ const { orgTieneFuncion, assertOrgTieneFuncion } = require('./plan.service');
 // Costo pendiente (tarjeta 3.2): las unidades de un ingreso rápido sin costo
 // suman a quantity y a pendingCostQty. No entran en el costo promedio hasta
 // que una compra las vincula y les pone costo.
+//
+// Lotes (tarjeta 4.1): cada función que cambia el stock mueve también los
+// lotes del artículo, si los tiene (ver lot.service.js).
 
 /**
  * Guarda un movimiento de stock.
@@ -68,27 +73,45 @@ const stockDeSucursal = (orgId, branchId, articleId, session) => BranchStock.fin
  * quantity - linkedQty (si la factura trae menos de lo que se ingresó rápido,
  * baja la diferencia: solo pasa al confirmar una compra en revisión).
  * @param {string} orgId Empresa.
- * @param {Object} data { branchId, articleId, quantity, unitCost, purchaseId, by, linkedQty }
+ * @param {Object} data { branchId, articleId, quantity, unitCost, purchaseId, by,
+ *   linkedQty, lot }. lot = { expiresAt (Date normalizada), code } si el
+ *   artículo usa lotes (tarjeta 4.1).
  * @param {import('mongoose').ClientSession} session Sesión de la transacción.
  * @returns {Promise<Object>} El BranchStock actualizado.
  * @throws {Error} 409 si hay que bajar la diferencia y no alcanza el stock.
  */
-const addStockFromPurchase = async (orgId, { branchId, articleId, quantity, unitCost, purchaseId, by, linkedQty = 0 }, session) => {
+const addStockFromPurchase = async (orgId, { branchId, articleId, quantity, unitCost, purchaseId, by, linkedQty = 0, lot }, session) => {
     const stock = await stockDeSucursal(orgId, branchId, articleId, session);
 
     const cambio = quantity - linkedQty;
     if (stock.quantity + cambio < 0) {
         throw new AppError(409, 'No hay stock suficiente para descontar la diferencia con los ingresos rápidos', 'OUT_OF_STOCK');
     }
+    const stockAntes = stock.quantity;
     stock.avgCost = nuevoCostoPromedio(stock, quantity, unitCost);
     stock.quantity += cambio;
     stock.pendingCostQty = Math.max((stock.pendingCostQty || 0) - linkedQty, 0);
     acotarPendientes(stock);
     await stock.save({ session });
 
+    // Lotes (tarjeta 4.1). Si baja una diferencia, sale como cualquier baja.
+    // Las unidades de la factura van a su lote; las de ingresos rápidos que
+    // ya tenían lote no se cuentan dos veces (sumarALote no pasa del total).
+    if (cambio < 0) {
+        await lots.consumirDeLotes(orgId, { branchId, articleId, quantity: -cambio, stockAntes }, session);
+    }
+    let lote = null;
+    if (lot) {
+        ({ lot: lote } = await lots.sumarALote(orgId, {
+            branchId, articleId, expiresAt: lot.expiresAt, code: lot.code,
+            quantity, unitCost, purchaseId, stockTotal: stock.quantity
+        }, session));
+    }
+
     await registrarMovimiento(orgId, {
         branchId, articleId, type: 'compra', quantity: cambio,
         stockAfter: stock.quantity, unitCost, purchaseId, by,
+        lotId: lote ? lote._id : undefined,
         reason: linkedQty ? `Cubre ingresos rápidos por ${linkedQty} unidades` : undefined
     }, session);
     return stock;
@@ -104,9 +127,10 @@ const addStockFromPurchase = async (orgId, { branchId, articleId, quantity, unit
  * @param {string} orgId Empresa.
  * @param {Object} data { branchId, articleId, articleName, quantity, saleId, by }
  * @param {import('mongoose').ClientSession} session Sesión de la transacción.
- * @returns {Promise<{ costAtSale: number, costPending: boolean }>} El costo
- *          promedio vigente (para guardarlo en la venta) y si había unidades
- *          con costo pendiente (entonces ese costo es provisorio).
+ * @returns {Promise<{ costAtSale: number, costPending: boolean, lots: Array, expiredLot: boolean }>}
+ *          El costo promedio vigente (para guardarlo en la venta), si había
+ *          unidades con costo pendiente (entonces ese costo es provisorio), de
+ *          qué lotes salió (tarjeta 4.1) y si alguno ya estaba vencido.
  * @throws {Error} 409 OUT_OF_STOCK con details { articleId, name, available, requested }.
  */
 const removeStockForSale = async (orgId, { branchId, articleId, articleName, quantity, saleId, by }, session) => {
@@ -132,12 +156,20 @@ const removeStockForSale = async (orgId, { branchId, articleId, articleName, qua
         await stock.save({ session });
     }
 
+    const salidas = await lots.consumirDeLotes(orgId, {
+        branchId, articleId, quantity, stockAntes: stock.quantity + quantity
+    }, session);
+
     await registrarMovimiento(orgId, {
         branchId, articleId, type: 'venta', quantity: -quantity,
         stockAfter: stock.quantity, unitCost: stock.avgCost, saleId, by,
         costPending: costPending || undefined
     }, session);
-    return { costAtSale: stock.avgCost, costPending };
+    return {
+        costAtSale: stock.avgCost, costPending,
+        lots: salidas.map(({ lotId, expiresAt, quantity: q }) => ({ lotId, expiresAt, quantity: q })),
+        expiredLot: salidas.some(sl => sl.expired)
+    };
 };
 
 /**
@@ -148,15 +180,18 @@ const removeStockForSale = async (orgId, { branchId, articleId, articleName, qua
  * (costPending, tarjeta 3.2) no se usa: el promedio no se toca.
  * @param {string} orgId Empresa.
  * @param {Object} data { branchId, articleId, quantity, unitCost, costPending,
- *   type, saleId, saleReturnId, reason, by }. type: 'anulacion' o 'devolucion'.
+ *   type, saleId, saleReturnId, reason, by, lots }. type: 'anulacion' o
+ *   'devolucion'. lots = [{ lotId, quantity }]: a qué lotes vuelven (tarjeta
+ *   4.1); lo que no figura vuelve como stock sin lote.
  * @param {import('mongoose').ClientSession} session Sesión de la transacción.
  * @returns {Promise<Object>} El BranchStock actualizado.
  */
-const returnStockFromSale = async (orgId, { branchId, articleId, quantity, unitCost, costPending, type, saleId, saleReturnId, reason, by }, session) => {
+const returnStockFromSale = async (orgId, { branchId, articleId, quantity, unitCost, costPending, type, saleId, saleReturnId, reason, by, lots: aLotes = [] }, session) => {
     const stock = await stockDeSucursal(orgId, branchId, articleId, session);
     if (!costPending) stock.avgCost = nuevoCostoPromedio(stock, quantity, unitCost);
     stock.quantity += quantity;
     await stock.save({ session });
+    await lots.devolverALotes(orgId, aLotes, session);
 
     await registrarMovimiento(orgId, {
         branchId, articleId, type, quantity,
@@ -221,6 +256,9 @@ const leerCosto = (unitCost, { obligatorio, mensajeFalta }) => {
     return costo;
 };
 
+/** Si un campo opcional vino con algo. */
+const tieneValor = (v) => v !== undefined && v !== null && String(v).trim() !== '';
+
 /** Motivo limpio, o el texto por defecto si no vino. */
 const motivoOPorDefecto = (reason, porDefecto) => {
     const limpio = reason && String(reason).trim();
@@ -264,6 +302,13 @@ const setStockManual = async (orgId, { branchId, articleId, quantity, reason, by
             acotarPendientes(stock);
             await stock.save({ session });
         }
+        // Si baja, los lotes bajan en el orden de siempre; si sube, lo nuevo
+        // queda sin lote (tarjeta 4.1).
+        if (diferencia < 0) {
+            await lots.consumirDeLotes(orgId, {
+                branchId, articleId, quantity: -diferencia, stockAntes: anterior.quantity
+            }, session);
+        }
 
         if (diferencia !== 0) {
             await registrarMovimiento(orgId, {
@@ -292,11 +337,14 @@ const setStockManual = async (orgId, { branchId, articleId, quantity, reason, by
  * @param {number} [data.unitCost] Costo por unidad. Obligatorio al sumar.
  * @param {string} [data.reason] Motivo. En una baja, si falta, queda "Baja manual (sin motivo)".
  * @param {Object|string} [data.by] Quién lo hizo (ver utils/actor.js).
+ * @param {string} [data.expiresAt] Al sumar: vencimiento, para que entre a un lote (tarjeta 4.1).
+ * @param {string} [data.lotCode] Al sumar: código de lote (opcional).
+ * @param {string} [data.lotId] En una baja: lote del que sale (si no, el orden de siempre).
  * @returns {Promise<Object>} El BranchStock actualizado.
  * @throws {Error} 400 si la cantidad, el costo o la sucursal son inválidos;
- *                 404 si el artículo no es de la empresa; 409 si la baja supera el stock.
+ *                 404 si el artículo no es de la empresa; 409 si la baja supera el stock o el lote.
  */
-const incrementStockManual = async (orgId, { branchId, articleId, quantity, unitCost, reason, by }) => {
+const incrementStockManual = async (orgId, { branchId, articleId, quantity, unitCost, reason, by, expiresAt, lotCode, lotId }) => {
     requireOrgId(orgId);
     const qty = Number(quantity);
     if (!Number.isInteger(qty) || qty === 0) {
@@ -305,15 +353,24 @@ const incrementStockManual = async (orgId, { branchId, articleId, quantity, unit
     const costo = qty > 0
         ? leerCosto(unitCost, { obligatorio: true, mensajeFalta: 'Falta el costo por unidad (unitCost) de lo que se ingresa' })
         : undefined;
+    const vence = qty > 0 && tieneValor(expiresAt) ? lots.parseVencimiento(expiresAt) : undefined;
     await validarArticuloYSucursal(orgId, articleId, branchId);
 
     return enTransaccion(async (session) => {
         let stock;
+        let lote = null;
         if (qty > 0) {
             stock = await stockDeSucursal(orgId, branchId, articleId, session);
             stock.avgCost = nuevoCostoPromedio(stock, qty, costo);
             stock.quantity += qty;
             await stock.save({ session });
+            // Con fecha y en un rubro con vencimiento, entra a su lote (4.1).
+            if (vence && await lots.usaLotes(orgId, articleId, session)) {
+                ({ lot: lote } = await lots.sumarALote(orgId, {
+                    branchId, articleId, expiresAt: vence, code: lotCode,
+                    quantity: qty, unitCost: costo, stockTotal: stock.quantity
+                }, session));
+            }
         } else {
             stock = await BranchStock.findOneAndUpdate(
                 { orgId, branchId, articleId, quantity: { $gte: -qty } },
@@ -327,6 +384,11 @@ const incrementStockManual = async (orgId, { branchId, articleId, quantity, unit
                 acotarPendientes(stock);
                 await stock.save({ session });
             }
+            // Baja de un lote elegido, o en el orden de siempre (4.1).
+            const salidas = await lots.consumirDeLotes(orgId, {
+                branchId, articleId, quantity: -qty, stockAntes: stock.quantity - qty, lotId
+            }, session);
+            if (lotId && salidas.length) lote = { _id: salidas[0].lotId };
         }
 
         const esBaja = qty < 0;
@@ -335,6 +397,7 @@ const incrementStockManual = async (orgId, { branchId, articleId, quantity, unit
             type: esBaja ? 'baja' : 'ingreso_manual',
             quantity: qty, stockAfter: stock.quantity,
             unitCost: esBaja ? stock.avgCost : costo,
+            lotId: lote ? lote._id : undefined,
             reason: esBaja ? motivoOPorDefecto(reason, 'Baja manual (sin motivo)') : motivoOPorDefecto(reason, undefined),
             by
         }, session);
@@ -363,16 +426,20 @@ const incrementStockManual = async (orgId, { branchId, articleId, quantity, unit
  * @param {number} [data.unitCost] Costo por unidad, si se sabe.
  * @param {string} [data.reason] Motivo o comentario.
  * @param {Object|string} [data.by] Quién lo hizo (ver utils/actor.js).
+ * @param {string} [data.expiresAt] Vencimiento: en rubros con vencimiento, la
+ *   unidades entran a ese lote (tarjeta 4.1). Sin fecha quedan sin lote.
+ * @param {string} [data.lotCode] Código de lote (opcional).
  * @returns {Promise<{ stock: Object, movement: Object }>}
  * @throws {Error} 400 si la cantidad o el costo son inválidos; 404 si el artículo no es de la empresa o está dado de baja.
  */
-const quickEntry = async (orgId, { branchId, articleId, quantity, unitCost, reason, by }) => {
+const quickEntry = async (orgId, { branchId, articleId, quantity, unitCost, reason, by, expiresAt, lotCode }) => {
     requireOrgId(orgId);
     const qty = Number(quantity);
     if (!Number.isInteger(qty) || qty <= 0) {
         throw new AppError(400, 'La cantidad debe ser un número entero mayor que 0');
     }
     const costo = leerCosto(unitCost, { obligatorio: false });
+    const vence = tieneValor(expiresAt) ? lots.parseVencimiento(expiresAt) : undefined;
     await validarArticuloYSucursal(orgId, articleId, branchId, { soloActivos: true });
 
     return enTransaccion(async (session) => {
@@ -386,10 +453,21 @@ const quickEntry = async (orgId, { branchId, articleId, quantity, unitCost, reas
         stock.quantity += qty;
         await stock.save({ session });
 
+        // Con fecha y en un rubro con vencimiento, entra a su lote; sin fecha
+        // queda como stock sin lote hasta que llegue la compra (tarjeta 4.1).
+        let lote = null;
+        if (vence && await lots.usaLotes(orgId, articleId, session)) {
+            ({ lot: lote } = await lots.sumarALote(orgId, {
+                branchId, articleId, expiresAt: vence, code: lotCode,
+                quantity: qty, unitCost: costo, stockTotal: stock.quantity
+            }, session));
+        }
+
         const movement = await registrarMovimiento(orgId, {
             branchId, articleId, type: 'ingreso_rapido', quantity: qty,
             stockAfter: stock.quantity, unitCost: costo,
             costPending: costo === undefined,
+            lotId: lote ? lote._id : undefined,
             reason: motivoOPorDefecto(reason, undefined),
             cashSessionId: caja ? caja._id : undefined,
             by
@@ -566,7 +644,123 @@ const lowStockWarnings = async (orgId, branchId, articleIds) => {
     }));
 };
 
+// ==========================================
+// VENCIMIENTOS (tarjeta 4.1)
+// ==========================================
+
+/** Fecha como dd/mm/aaaa en hora de Argentina, para los motivos. */
+const fechaCorta = (fecha) => new Intl.DateTimeFormat('es-AR', {
+    timeZone: TIMEZONE, day: '2-digit', month: '2-digit', year: 'numeric'
+}).format(fecha);
+
+/**
+ * Da de baja unidades de un lote por vencimiento: baja el stock y el lote, y
+ * deja el movimiento "vencimiento" con el costo promedio vigente (la
+ * pérdida). Se puede usar antes de que venza, por ejemplo si se retira de la
+ * góndola el día anterior.
+ * @param {string} orgId Empresa.
+ * @param {Object} data
+ * @param {string} data.lotId
+ * @param {number} [data.quantity] Unidades a dar de baja. Sin cantidad, todo lo que queda en el lote.
+ * @param {string} [data.branchId] Si viene (operario), el lote tiene que ser de esa sucursal.
+ * @param {string} [data.reason] Motivo. Si falta: "Vencido el dd/mm/aaaa".
+ * @param {Object|string} [data.by] Quién lo hizo (ver utils/actor.js).
+ * @returns {Promise<{ lot: Object, stock: Object, movement: Object }>}
+ * @throws {Error} 400 si la cantidad es inválida; 404 si el lote no es de la
+ *   empresa (o de la sucursal); 409 si el lote no tiene esas unidades.
+ */
+const expireLot = async (orgId, { lotId, quantity, branchId, reason, by }) => {
+    requireOrgId(orgId);
+    if (!mongoose.isValidObjectId(lotId)) throw new AppError(404, 'Lote no encontrado', 'LOT_NOT_FOUND');
+    if (tieneValor(quantity)) {
+        const q = Number(quantity);
+        if (!Number.isInteger(q) || q <= 0) throw new AppError(400, 'La cantidad debe ser un número entero mayor que 0');
+    }
+
+    return enTransaccion(async (session) => {
+        const filtro = { _id: lotId, orgId };
+        if (branchId) filtro.branchId = branchId;
+        const lote = await StockLot.findOne(filtro).session(session);
+        if (!lote) throw new AppError(404, 'Lote no encontrado', 'LOT_NOT_FOUND');
+        const qty = tieneValor(quantity) ? Number(quantity) : lote.quantity;
+        if (qty <= 0) throw new AppError(409, 'El lote no tiene unidades', 'LOT_INSUFFICIENT');
+        if (qty > lote.quantity) {
+            throw new AppError(409, `El lote tiene ${lote.quantity} unidades y se pidieron ${qty}`, 'LOT_INSUFFICIENT',
+                { lotId: String(lote._id), available: lote.quantity, requested: qty });
+        }
+
+        const stock = await BranchStock.findOneAndUpdate(
+            { orgId, branchId: lote.branchId, articleId: lote.articleId, quantity: { $gte: qty } },
+            { $inc: { quantity: -qty } },
+            { returnDocument: 'after', session }
+        );
+        if (!stock) throw new AppError(409, 'No hay stock suficiente para dar de baja esa cantidad', 'OUT_OF_STOCK');
+        if ((stock.pendingCostQty || 0) > stock.quantity) {
+            acotarPendientes(stock);
+            await stock.save({ session });
+        }
+        await lots.consumirDeLotes(orgId, {
+            branchId: lote.branchId, articleId: lote.articleId, quantity: qty,
+            stockAntes: stock.quantity + qty, lotId: lote._id
+        }, session);
+
+        const movement = await registrarMovimiento(orgId, {
+            branchId: lote.branchId, articleId: lote.articleId, type: 'vencimiento',
+            quantity: -qty, stockAfter: stock.quantity, unitCost: stock.avgCost,
+            lotId: lote._id,
+            reason: motivoOPorDefecto(reason, `Vencido el ${fechaCorta(lote.expiresAt)}`),
+            by
+        }, session);
+        const actualizado = await StockLot.findById(lote._id).session(session).lean();
+        return { lot: actualizado, stock, movement };
+    });
+};
+
+/**
+ * Lo que vence en los próximos días y lo ya vencido (planes pagos).
+ * @param {string} orgId Empresa.
+ * @param {Object} filtros
+ * @param {string} [filtros.branchId] Sin sucursal: todas las de la empresa.
+ * @param {number|string} [filtros.days] Días hacia adelante. Si falta, los de la empresa.
+ * @returns {Promise<{ days: number, lots: Array }>}
+ * @throws {Error} 400 si los días o la sucursal son inválidos; 403 PLAN_FEATURE en el plan gratis.
+ */
+const getExpiring = async (orgId, { branchId, days } = {}) => {
+    requireOrgId(orgId);
+    let dias;
+    if (tieneValor(days)) {
+        dias = Number(days);
+        if (!Number.isInteger(dias) || dias < 0 || dias > 365) throw new AppError(400, 'Los días deben ser un número entero entre 0 y 365');
+    }
+    if (tieneValor(branchId) && !(mongoose.isValidObjectId(branchId) && await Branch.exists({ orgId, _id: branchId }))) {
+        throw new AppError(400, 'Sucursal inexistente');
+    }
+    await assertOrgTieneFuncion(orgId, 'avisosVencimiento', 'La lista de vencimientos');
+    if (dias === undefined) ({ diasAvisoVencimiento: dias } = await getSettings(orgId));
+    const lotes = await lots.getExpiringLots(orgId, { branchId: tieneValor(branchId) ? branchId : undefined, days: dias });
+    return { days: dias, lots: lotes };
+};
+
+/**
+ * Aviso para la venta (planes pagos): ítems que salieron de un lote vencido.
+ * No bloquea la venta: avisa que la góndola no coincide con el sistema.
+ * @param {string} orgId
+ * @param {Array} items Ítems de la venta (con expiredLot y lots).
+ * @returns {Promise<Array<{ articleId, name, quantity }>>}
+ */
+const expiredLotWarnings = async (orgId, items) => {
+    const vencidos = items.filter((i) => i.expiredLot);
+    if (!vencidos.length || !(await orgTieneFuncion(orgId, 'avisosVencimiento'))) return [];
+    const hoy = dayRange().start;   // vencido = vencía antes de hoy
+    return vencidos.map((i) => ({
+        articleId: i.articleId,
+        name: i.name,
+        quantity: (i.lots || []).filter((l) => l.expiresAt < hoy).reduce((t, l) => t + l.quantity, 0)
+    }));
+};
+
 module.exports = {
     addStockFromPurchase, removeStockForSale, returnStockFromSale, setStockManual, incrementStockManual, quickEntry,
-    getStockMovements, setMinStock, lowStockArticleIds, getLowStock, lowStockWarnings
+    getStockMovements, setMinStock, lowStockArticleIds, getLowStock, lowStockWarnings,
+    expireLot, getExpiring, expiredLotWarnings
 };

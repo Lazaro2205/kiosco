@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 const { Sale, SaleReturn, CashSession, Article, Counter, LedgerEntry, User } = require('../models');
-const { removeStockForSale, returnStockFromSale, lowStockWarnings } = require('./stock.service');
+const { removeStockForSale, returnStockFromSale, lowStockWarnings, expiredLotWarnings } = require('./stock.service');
 const { getOpenCash } = require('./cash.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS } = require('../config/constants');
@@ -20,9 +20,10 @@ const { dayRange } = require('../utils/dates');
  * @param {string} orgId Empresa.
  * @param {Object} operator Operario autenticado: { branchId, userId }.
  * @param {Object} data Datos de la venta: { items, paymentMethod }.
- * @returns {Promise<Object>} La venta creada, con lowStockWarnings: los
- *          artículos vendidos que quedaron en su stock mínimo o por debajo
- *          (solo planes pagos; si no, lista vacía).
+ * @returns {Promise<Object>} La venta creada, con lowStockWarnings (los
+ *          artículos vendidos que quedaron en su stock mínimo o por debajo) y
+ *          expiredLotWarnings (los que salieron de un lote ya vencido, tarjeta
+ *          4.1). Solo planes pagos; si no, listas vacías.
  * @throws {Error} 409 OUT_OF_STOCK con details { articleId, name, available,
  *          requested, canQuickEntry } si falta stock de algún artículo.
  * @throws {Error} 400 si el método de pago o los ítems son inválidos;
@@ -66,15 +67,18 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
                 const qty = Number(item.quantity);
                 if (!Number.isInteger(qty) || qty <= 0) throw new AppError(400, 'Cantidad inválida');
 
-                const { costAtSale, costPending } = await removeStockForSale(orgId, {
+                const { costAtSale, costPending, lots, expiredLot } = await removeStockForSale(orgId, {
                     branchId: operator.branchId,
                     articleId: art._id, articleName: art.name, quantity: qty, saleId, by: actor
                 }, session);
 
-                saleItems.push({
+                const saleItem = {
                     articleId: art._id, code: art.code, name: art.name,
                     quantity: qty, unitPrice: art.salePrice, costAtSale, costPending
-                });
+                };
+                if (lots.length) saleItem.lots = lots;
+                if (expiredLot) saleItem.expiredLot = true;
+                saleItems.push(saleItem);
                 total += art.salePrice * qty;
             }
             total = Math.round(total * 100) / 100;
@@ -106,9 +110,11 @@ const createSale = async (orgId, operator, { items, paymentMethod }) => {
         session.endSession();
     }
 
-    // Aviso de stock mínimo (planes pagos): no bloquea, solo informa.
+    // Avisos (planes pagos): no bloquean, solo informan. Stock mínimo
+    // (tarjeta 3.2) y unidades que salieron de un lote vencido (tarjeta 4.1).
     const avisos = await lowStockWarnings(orgId, operator.branchId, venta.items.map((i) => i.articleId));
-    return Object.assign(venta.toObject(), { lowStockWarnings: avisos });
+    const vencidos = await expiredLotWarnings(orgId, venta.items);
+    return Object.assign(venta.toObject(), { lowStockWarnings: avisos, expiredLotWarnings: vencidos });
 };
 
 /**
@@ -190,7 +196,9 @@ const voidSale = async (orgId, operator, saleId, { reason } = {}) => {
                 await returnStockFromSale(orgId, {
                     branchId: venta.branchId, articleId: item.articleId, quantity: item.quantity,
                     unitCost: item.costAtSale, costPending: item.costPending,
-                    type: 'anulacion', saleId: venta._id, reason: motivo, by: actor
+                    type: 'anulacion', saleId: venta._id, reason: motivo, by: actor,
+                    // Cada unidad vuelve al lote del que salió (tarjeta 4.1).
+                    lots: (item.lots || []).map((l) => ({ lotId: l.lotId, quantity: l.quantity }))
                 }, session);
             }
 
@@ -211,6 +219,33 @@ const voidSale = async (orgId, operator, saleId, { reason } = {}) => {
         session.endSession();
     }
     return venta;
+};
+
+/**
+ * Lotes (tarjeta 4.1): a qué lotes vuelven las unidades devueltas de una
+ * línea. La venta sacó primero del stock sin lote y después de los lotes, así
+ * que la devolución recorre al revés: primero el último lote del que salió.
+ * Lo que no alcanza a cubrir ningún lote vuelve como stock sin lote. Marca lo
+ * devuelto de cada lote, también si vino dañado (esas unidades no vuelven al
+ * lote, pero ya no se pueden devolver de nuevo).
+ * @param {Object} linea Ítem de la venta (se modifica).
+ * @param {number} cantidad Unidades devueltas de esa línea.
+ * @returns {Array<{ lotId, quantity }>}
+ */
+const tomarDeLotesDeLinea = (linea, cantidad) => {
+    const salida = [];
+    let resta = cantidad;
+    for (const lote of [...(linea.lots || [])].reverse()) {
+        if (resta <= 0) break;
+        const libre = lote.quantity - (lote.returnedQty || 0);
+        const toma = Math.min(libre, resta);
+        if (toma > 0) {
+            lote.returnedQty = (lote.returnedQty || 0) + toma;
+            salida.push({ lotId: lote.lotId, quantity: toma });
+            resta -= toma;
+        }
+    }
+    return salida;
 };
 
 /**
@@ -315,6 +350,7 @@ const createSaleReturn = async (orgId, operator, saleId, { items, refundMethod, 
             let total = 0;
             for (const p of pedidos.values()) {
                 for (const { linea, cantidad } of repartirEnLineas(venta, p.articleId, p.quantity)) {
+                    const aLotes = tomarDeLotesDeLinea(linea, cantidad);
                     linea.returnedQty = (linea.returnedQty || 0) + cantidad;
                     if (p.damaged) linea.returnedDamagedQty = (linea.returnedDamagedQty || 0) + cantidad;
                     itemsDevolucion.push({
@@ -329,7 +365,7 @@ const createSaleReturn = async (orgId, operator, saleId, { items, refundMethod, 
                             branchId: venta.branchId, articleId: linea.articleId, quantity: cantidad,
                             unitCost: linea.costAtSale, costPending: linea.costPending,
                             type: 'devolucion', saleId: venta._id, saleReturnId: returnId,
-                            reason: motivo, by: actor
+                            reason: motivo, by: actor, lots: aLotes
                         }, session);
                     }
                 }

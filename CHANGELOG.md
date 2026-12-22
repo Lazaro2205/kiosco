@@ -6,6 +6,10 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Lotes y vencimientos (4.1): colección nueva `stocklots`, solo para artículos de rubros con `requiereVencimiento`. Los lotes nunca suman más que el stock; la diferencia es stock sin lote. La compra crea o suma a un lote por renglón (al confirmarse, si estaba en revisión). La venta descuenta primero lo sin lote, después del lote que vence antes y los vencidos al final, y guarda en cada ítem de qué lotes salió (`items.lots`); si toca un lote vencido marca `expiredLot` y la respuesta trae `expiredLotWarnings` (planes pagos). Anulación y devolución vuelven al mismo lote. Ingreso rápido e ingreso manual aceptan `expiresAt` y `lotCode`; una baja acepta `lotId`.
+- Baja por vencimiento (4.1): `POST /api/articles/lots/:lotId/expire` y, desde la caja, `POST /api/pos/stock/lots/:lotId/expire` (acceso provisorio `stock_vencimientos`), con `{ quantity?, reason? }`. Deja el movimiento `vencimiento` con la pérdida al costo promedio.
+- Lotes de una sucursal: `GET /api/articles/lots?branchId&articleId` y `GET /api/pos/stock/lots?articleId`, con el stock sin lote de cada artículo (4.1).
+- Lo que vence pronto y lo vencido: `GET /api/articles/expiring?branchId&days`, solo planes pagos (`funciones.avisosVencimiento`). Sin `days` usa los de la empresa: `GET` y `PATCH /api/organizations/settings` con `{ diasAvisoVencimiento }`, 7 por defecto (4.1).
 - Anulación de ventas: `POST /api/pos/sales/:id/void` con `{ reason }` (obligatorio). Solo mientras la caja de la venta sigue abierta; después corresponde una devolución. La venta queda `status: 'anulada'` con quién, cuándo y el motivo (`voided`); vuelve el stock con movimientos `anulacion`; el ingreso del libro diario queda marcado `voided` y se agrega un egreso inverso (`source: 'anulacion'`). Exige el acceso provisorio `ventas_anular` (3.3).
 - Devoluciones: `POST /api/pos/sales/:id/returns` con `{ items: [{ articleId, quantity, damaged }], refundMethod, reason }`. Colección nueva `salereturns`, numerada por empresa como las ventas. Nunca más de lo vendido, sumando lo ya devuelto (400 `RETURN_EXCEEDS_SALE`). Lo sano vuelve al stock (movimiento `devolucion`); lo dañado no, y queda como pérdida al costo. El reembolso sale por defecto con el medio de la venta; en efectivo exige caja abierta y sale de esa caja. Deja un egreso `source: 'devolucion'`. Exige el acceso provisorio `ventas_devolver` (3.3).
 - `GET /api/pos/sales/number/:number`: una venta de la sucursal por su número, con sus devoluciones (3.3).
@@ -35,6 +39,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Cambiado
 
+- Compras: el código de lote pasa a ser opcional (las boletas no lo traen); la fecha de vencimiento sigue siendo obligatoria en los rubros que la exigen y se guarda como el día en hora de Argentina (4.1).
 - Los tests y el modo desarrollo sin Atlas usan MongoDB 7.0 en memoria en vez de 4.4. La primera vez, `npm test` prueba si 7.0 arranca en la máquina; si no (procesador sin AVX), usa 4.4 y lo anota. `MONGOMS_VERSION` sigue mandando.
 - Mongoose 8 → 9.13.5 (driver de MongoDB 7.9): cierra las 2 vulnerabilidades críticas que quedaban en producción. Requiere Node.js 20.19 o superior. `findOneAndUpdate` usa `returnDocument` en vez de la opción `new`, que Mongoose 9 da por vieja.
 - El cierre de caja espera apertura + ventas en efectivo sin las anuladas − devoluciones en efectivo de esa caja (3.3).

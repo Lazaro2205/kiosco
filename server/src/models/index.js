@@ -12,6 +12,7 @@ module.exports = {
     CashSession: require('./cashSession'),
     Sale: require('./sale'),
     SaleReturn: require('./saleReturn'),
+    StockLot: require('./stockLot'),
     Supplier: require('./supplier'),
     Purchase: require('./purchase'),
     Note: require('./note'),

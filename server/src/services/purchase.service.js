@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const { Purchase, Supplier, Article, Category, LedgerEntry, Branch, StockMovement } = require('../models');
 const { addStockFromPurchase } = require('./stock.service');
+const { parseVencimiento, articulosConLotes } = require('./lot.service');
 const { AppError } = require('../middlewares/error');
 const { PAYMENT_METHODS, PURCHASE_STATUS } = require('../config/constants');
 const { normalizarActor } = require('../utils/actor');
@@ -9,11 +10,11 @@ const { normalizarActor } = require('../utils/actor');
 // Compras. Todas las funciones reciben orgId primero.
 //
 // Una compra pasa por tres pasos:
-//   1. prepararItems: valida artículos, cantidades, costos, lote/vencimiento
-//      y los ingresos rápidos que cubre (tarjeta 3.2).
+//   1. prepararItems: valida artículos, cantidades, costos, vencimiento y
+//      los ingresos rápidos que cubre (tarjeta 3.2).
 //   2. guardar la compra, confirmada o en revisión.
-//   3. aplicarCompra: suma stock, recalcula costos, resuelve los ingresos
-//      rápidos y asienta el egreso. Una compra en revisión se guarda sin este
+//   3. aplicarCompra: suma stock, recalcula costos, arma los lotes (tarjeta
+//      4.1), resuelve los ingresos rápidos y asienta el egreso. Una compra en revisión se guarda sin este
 //      paso, y lo hace recién al confirmarla.
 
 // ==========================================
@@ -45,7 +46,8 @@ const prepararItems = async (orgId, branchId, items, session, { excluirCompraId 
     const articulos = await Article.find({ orgId, _id: { $in: ids } }).session(session);
     const porId = new Map(articulos.map(a => [a._id.toString(), a]));
 
-    // Qué categorías de estos artículos exigen lote y vencimiento.
+    // Qué categorías de estos artículos exigen vencimiento (tarjeta 4.1: el
+    // código de lote es opcional, las boletas no lo traen).
     const categoryIds = [...new Set(articulos.map(a => a.categoryId?.toString()).filter(Boolean))];
     const categories = await Category.find({ orgId, _id: { $in: categoryIds } }).session(session);
     const catReqVto = new Map(categories.map(c => [c._id.toString(), c.requiereVencimiento]));
@@ -86,13 +88,8 @@ const prepararItems = async (orgId, branchId, items, session, { excluirCompraId 
         }
 
         const reqVto = art.categoryId ? catReqVto.get(art.categoryId.toString()) : false;
-        if (reqVto) {
-            if (!item.lote || !String(item.lote).trim()) {
-                throw new AppError(400, `El artículo ${art.name} requiere especificar el lote obligatoriamente`);
-            }
-            if (!item.fechaVencimiento) {
-                throw new AppError(400, `El artículo ${art.name} requiere especificar la fecha de vencimiento obligatoriamente`);
-            }
+        if (reqVto && !item.fechaVencimiento) {
+            throw new AppError(400, `El artículo ${art.name} requiere especificar la fecha de vencimiento obligatoriamente`);
         }
 
         const quickEntryIds = (Array.isArray(item.quickEntryIds) ? item.quickEntryIds : []).map(String);
@@ -114,8 +111,9 @@ const prepararItems = async (orgId, branchId, items, session, { excluirCompraId 
         }
 
         const purchaseItem = { articleId: art._id, name: art.name, quantity: qty, unitCost };
-        if (item.lote) purchaseItem.lote = String(item.lote).trim();
-        if (item.fechaVencimiento) purchaseItem.fechaVencimiento = new Date(item.fechaVencimiento);
+        if (item.lote && String(item.lote).trim()) purchaseItem.lote = String(item.lote).trim();
+        // El vencimiento es el día en hora de Argentina (no UTC).
+        if (item.fechaVencimiento) purchaseItem.fechaVencimiento = parseVencimiento(item.fechaVencimiento);
         if (quickEntryIds.length) {
             purchaseItem.quickEntryIds = quickEntryIds;
             purchaseItem.quickEntryQty = quickEntryQty;
@@ -137,6 +135,8 @@ const prepararItems = async (orgId, branchId, items, session, { excluirCompraId 
  * @throws {Error} 409 si un ingreso rápido se resolvió mientras tanto, o si no alcanza el stock para bajar una diferencia.
  */
 const aplicarCompra = async (orgId, compra, actor, session) => {
+    // Artículos de rubros con vencimiento: sus unidades van a un lote (4.1).
+    const conLotes = await articulosConLotes(orgId, compra.items.map(i => i.articleId), session);
     for (const item of compra.items) {
         const quickEntryIds = item.quickEntryIds || [];
         if (quickEntryIds.length) {
@@ -156,7 +156,10 @@ const aplicarCompra = async (orgId, compra, actor, session) => {
             branchId: compra.branchId, articleId: item.articleId,
             quantity: item.quantity, unitCost: item.unitCost,
             linkedQty: item.quickEntryQty || 0,
-            purchaseId: compra._id, by: actor
+            purchaseId: compra._id, by: actor,
+            lot: conLotes.has(String(item.articleId)) && item.fechaVencimiento
+                ? { expiresAt: item.fechaVencimiento, code: item.lote }
+                : undefined
         }, session);
     }
 

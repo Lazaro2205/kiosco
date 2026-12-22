@@ -38,6 +38,11 @@ const organizationSchema = new Schema({
     ownerInvitations: { type: [ownerInvitationSchema], default: [] },
     taxId: { type: String, trim: true },          // CUIT (AFIP-ready)
     ivaCondition: { type: String, trim: true },   // ej: "Responsable Monotributo"
+    // Ajustes que elige el dueño. diasAvisoVencimiento: con cuántos días de
+    // anticipación avisa lo que vence (tarjeta 4.1; 7 si no eligió).
+    settings: {
+        diasAvisoVencimiento: { type: Number, min: 0, max: 365 }
+    },
     active: { type: Boolean, default: true }
 }, { timestamps: true });
 

@@ -1,7 +1,7 @@
 const {
     getMyOrganization, bootstrapOrganization, listOwners, inviteOwner,
     cancelInvitation, removeOwner, acceptPendingInvitations, fillOwnerEmail,
-    findOrganizationsOfOwner
+    findOrganizationsOfOwner, getSettings, updateSettings
 } = require('../services/organization.service');
 const { getVerifiedEmails } = require('../services/clerkUser.service');
 const { ensureAccount, getPlanUsage } = require('../services/plan.service');
@@ -115,4 +115,24 @@ const removeOwnerHandler = async (req, res) => {
     }
 };
 
-module.exports = { getMine, bootstrap, getPlan, getOwners, invite, cancelInvite, removeOwner: removeOwnerHandler };
+// Ajustes de la empresa elegida (por ahora, los días de aviso de vencimiento, tarjeta 4.1).
+const getSettingsHandler = async (req, res) => {
+    try {
+        res.json({ success: true, data: await getSettings(req.orgId) });
+    } catch (error) {
+        respondError(res, error, { context: 'organizations.getSettings' });
+    }
+};
+
+const updateSettingsHandler = async (req, res) => {
+    try {
+        res.json({ success: true, data: await updateSettings(req.orgId, req.body) });
+    } catch (error) {
+        respondError(res, error, { context: 'organizations.updateSettings', inputs: req.body });
+    }
+};
+
+module.exports = {
+    getMine, bootstrap, getPlan, getOwners, invite, cancelInvite, removeOwner: removeOwnerHandler,
+    getSettings: getSettingsHandler, updateSettings: updateSettingsHandler
+};

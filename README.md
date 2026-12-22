@@ -26,7 +26,7 @@ Sistema web de gestión para kioscos y comercios. Reúne la administración del 
 - Anulación de una venta cargada por error en el mismo turno (con motivo, sin borrarla) y devolución total o parcial, con lo dañado registrado como pérdida (backend; las pantallas están pendientes).
 - Historial de movimientos de stock para compras, ventas, anulaciones, devoluciones, ajustes, ingresos y bajas.
 - Stock mínimo con indicadores y listado de faltantes sujeto al plan.
-- Lotes y fechas de vencimiento para categorías configuradas para requerirlos al registrar compras.
+- Lotes y vencimientos en los rubros marcados con vencimiento: la compra arma los lotes (vencimiento obligatorio, código opcional), la venta descuenta primero lo que vence antes, la anulación y la devolución vuelven al mismo lote, baja por vencimiento como pérdida y lista de lo que vence en los próximos días (backend; las pantallas están pendientes).
 
 ### Empresas, propietarios y permisos
 
@@ -279,7 +279,6 @@ Según el código y las decisiones documentadas del repositorio:
 - Integración de facturación electrónica con ARCA: investigada/documentada, pero no implementada como flujo de emisión. Los tickets actuales son internos.
 - Suscripciones y cobro automático de los planes.
 - Definición y configuración del despliegue de producción.
-- Automatización completa de lotes, vencimientos y reglas de rotación/alertas más allá de la captura de lote y fecha en compras.
 - Unificación del nombre definitivo del producto.
 
 La landing contiene textos comerciales que pueden no coincidir todavía con las funcionalidades operativas del backend. Para conocer el comportamiento implementado, tomar como referencia las rutas, services, tests y decisiones técnicas.
