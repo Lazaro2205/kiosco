@@ -6,6 +6,12 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Pantallas del front para lo que ya estaba en el back:
+  - Ingreso rápido en la caja, con aviso al quedarse sin stock y de poco stock en el ticket (3.2).
+  - Stock mínimo y filtro "Bajo stock" en Artículos (3.2).
+  - Compras: vincular ingresos rápidos sin costo, poner en revisión y confirmar (3.2).
+  - Movimientos de stock, en `/admin/movimientos` (3.1).
+  - Mi empresa, en `/admin/empresa`: plan y uso, dueños e invitaciones (1.7 y 4.3).
 - Login del dueño con Clerk en el front: `/admin/ingresar`, `/admin/registro` y cierre de sesión. Sin `VITE_CLERK_PUBLISHABLE_KEY` sigue el modo desarrollo (1.8).
 - Selector de empresa para el dueño que tiene varias; el front manda la elegida en `X-Org-Id` (1.8).
 - Freno contra intentos repetidos en el login de operarios: 5 claves mal del mismo usuario lo bloquean 15 minutos (429 `TOO_MANY_ATTEMPTS`); 50 fallos desde una IP la bloquean 15 minutos. Variable nueva `TRUST_PROXY` para cuando el server corre detrás de un proxy.

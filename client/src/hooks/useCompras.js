@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-    getCompras, createCompra, getArticulos, createArticulo, getBranches,
+    getCompras, createCompra, confirmCompra, getArticulos, createArticulo, getBranches,
     getSuppliers, createSupplier, getCategories,
 } from '../api';
 
@@ -39,7 +39,13 @@ export function useCompras() {
     useEffect(() => { refresh(); }, [refresh]);
 
     const registrarCompra = async (payload) => {
-        await createCompra(payload);
+        const r = await createCompra(payload);
+        await refresh();
+        return r.data.data;
+    };
+
+    const confirmarCompra = async (id, note) => {
+        await confirmCompra(id, note);
         await refresh();
     };
 
@@ -55,5 +61,5 @@ export function useCompras() {
         return r.data.data;
     };
 
-    return { compras, articulos, sucursales, proveedores, categorias, loading, error, refresh, registrarCompra, crearProveedor, crearArticulo };
+    return { compras, articulos, sucursales, proveedores, categorias, loading, error, refresh, registrarCompra, confirmarCompra, crearProveedor, crearArticulo };
 }

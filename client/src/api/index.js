@@ -86,6 +86,24 @@ export const getOrganizacion = () => apiOwner.get('/api/organizations/me');
 export const bootstrapOrganizacion = (name, taxId) =>
     apiOwner.post('/api/organizations/bootstrap', { name, taxId });
 
+// Plan de la empresa y cuánto usa de cada límite (limit null = sin límite).
+// Se usa en pages/admin/empresa (vía useEmpresa).
+export const getPlan = () => apiOwner.get('/api/organizations/plan');
+
+// Dueños de la empresa e invitaciones pendientes: { owners, invitations }.
+// Se usa en pages/admin/empresa (vía useEmpresa), igual que las tres siguientes.
+export const getOwners = () => apiOwner.get('/api/organizations/owners');
+
+// Invita a otro dueño. El server no manda mail: queda sumado cuando entra con
+// ese email.
+export const inviteOwner = (email) => apiOwner.post('/api/organizations/owners/invitations', { email });
+
+export const cancelOwnerInvitation = (id) => apiOwner.delete(`/api/organizations/owners/invitations/${id}`);
+
+// Quita a un dueño (o a uno mismo). El server no deja quitar al último.
+export const removeOwner = (clerkUserId) =>
+    apiOwner.delete(`/api/organizations/owners/${encodeURIComponent(clerkUserId)}`);
+
 // ─── Sucursales ─────────────────────────────────────────────────────────────
 
 // Trae todas las sucursales de la organización. La usan casi todas las
@@ -139,6 +157,17 @@ export const updateStock = (id, branchId, quantity) =>
 export const sumarStock = (id, branchId, cantidad, unitCost) =>
     apiOwner.patch(`/api/articles/${id}/stock`, { branchId, increment: cantidad, unitCost });
 
+// Guarda el stock mínimo de un artículo en una sucursal ('' lo borra).
+// Se usa en pages/admin/productos (vía useArticulos).
+export const setMinStock = (id, branchId, minStock) =>
+    apiOwner.patch(`/api/articles/${id}/stock`, { branchId, minStock });
+
+// Historial de stock, paginado. Filtros: branchId, articleId, type,
+// costPending, from, to, page, limit (máximo 200).
+// Se usa en pages/admin/movimientos (vía useMovimientosStock) y en
+// pages/admin/compras, para buscar ingresos rápidos sin costo.
+export const getStockMovements = (params = {}) => apiOwner.get('/api/articles/stock-movements', { params });
+
 // ─── Categorías ─────────────────────────────────────────────────────────────
 
 // Lista todas las categorías del tenant.
@@ -187,6 +216,11 @@ export const getCompras = () => apiOwner.get('/api/purchases');
 // calcula costo promedio ponderado.
 // Se usa en pages/admin/compras (vía useCompras) al confirmar la carga.
 export const createCompra = (payload) => apiOwner.post('/api/purchases', payload);
+
+// Confirma una compra en revisión: recién ahí suma stock y registra el gasto.
+// note (obligatoria) cuenta cómo se resolvió.
+// Se usa en pages/admin/compras (vía useCompras).
+export const confirmCompra = (id, note) => apiOwner.post(`/api/purchases/${id}/confirm`, { note });
 
 // ─── Notas ──────────────────────────────────────────────────────────────────
 
@@ -245,6 +279,10 @@ const ENDPOINT_POR_CODIGO = {
     access: '/api/access/operators',
 };
 
+// Accesos que son una pantalla del panel. Los demás (por ejemplo,
+// stock_ingreso_rapido) habilitan acciones de la caja.
+export const MODULOS_PANEL = Object.keys(ENDPOINT_POR_CODIGO);
+
 // Carga la data cruda de un módulo del panel de operario. El código
 // determina el endpoint; si el código no existe en el mapa lanza error
 // controlado. Se usa en pages/operario/panel al seleccionar un ítem del
@@ -291,6 +329,10 @@ export const getPosVentasRecientes = (branchId) =>
 // Descuenta stock y genera el ticket.
 export const registrarVenta = (paymentMethod, items) =>
     apiPos.post('/api/pos/sales', { paymentMethod, items });
+
+// Ingreso rápido de mercadería: { articleId, quantity, unitCost?, reason? }.
+// Exige el acceso stock_ingreso_rapido.
+export const ingresoRapido = (payload) => apiPos.post('/api/pos/stock/quick-entry', payload);
 
 // Proveedores disponibles para el operario (para notas de tipo "compra").
 export const getPosSuppliers = () => apiPos.get('/api/pos/suppliers');

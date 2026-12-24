@@ -6,11 +6,12 @@ import { buscarPorCodigo } from '../../../lib/barcode';
 import {
     getPosArticulos, getPosCaja, getPosVentas, getPosSuppliers,
     getPosUltimoCierre, getPosVentasRecientes,
-    abrirCaja, cerrarCaja, registrarVenta, createPosNote
+    abrirCaja, cerrarCaja, registrarVenta, createPosNote, MODULOS_PANEL
 } from '../../../api';
 import { fmt } from '../../../lib/format';
 import { Button } from '../../../components/ui/Button';
 import { ModalMonto } from './components/ModalMonto';
+import { ModalIngresoRapido } from './components/ModalIngresoRapido';
 import '../../../styles/pos.css';
 
 const METODOS = [
@@ -52,6 +53,8 @@ export default function CajaPage() {
     const [noteBusy, setNoteBusy] = useState(false);
     const [aviso, setAviso] = useState(null);           // { tipo: 'ok' | 'error', texto }
     const [errorCobro, setErrorCobro] = useState(null);
+    const [ingreso, setIngreso] = useState(null);       // ingreso rápido: { articleId } | null
+    const puedeIngresar = !!operator?.permissions?.includes('stock_ingreso_rapido');
 
     // Refs con el valor "al instante" del carrito y del catálogo: los escaneos
     // pueden llegar más rápido de lo que React vuelve a dibujar la pantalla.
@@ -216,7 +219,7 @@ export default function CajaPage() {
     const total = useMemo(() => carrito.reduce((a, i) => a + i.unitPrice * i.quantity, 0), [carrito]);
 
     // ¿Hay alguna ventana abierta encima de la caja?
-    const hayVentana = !!(modal || showNotas || showHistorial || ventaSeleccionada);
+    const hayVentana = !!(modal || ingreso || showNotas || showHistorial || ventaSeleccionada);
 
     // Agrega por código (lector o Enter en el buscador). Si el producto no
     // aparece o parece no tener stock, primero vuelve a pedir el catálogo: puede
@@ -230,6 +233,11 @@ export default function CajaPage() {
         }
         if (!art) {
             mostrarAviso('error', `El código ${codigo} no está cargado. Pedile al encargado que lo dé de alta.`);
+            return false;
+        }
+        if (art.stock <= 0 && puedeIngresar) {
+            mostrarAviso('error', `${art.name}: sin stock`);
+            setIngreso({ articleId: art._id });
             return false;
         }
         const ok = agregar(art);
@@ -352,9 +360,10 @@ export default function CajaPage() {
                 // NO se reintenta sola, para no cobrar dos veces.
                 setErrorCobro('Se cortó la conexión. Revisá en "Historial" si la venta se registró antes de volver a cobrar.');
             } else if (res?.code === 'OUT_OF_STOCK') {
-                setErrorCobro('Algún producto se quedó sin stock. Se actualizó el carrito: revisalo y volvé a cobrar.');
+                setErrorCobro(`${res.message}. Se actualizó el carrito: revisalo y volvé a cobrar.`);
                 setModal(null);
                 recargarArticulos();
+                if (res.details?.canQuickEntry) setIngreso({ articleId: res.details.articleId });
             } else if (res?.code === 'NO_OPEN_CASH') {
                 setErrorCobro('La caja está cerrada. Abrila para poder vender.');
                 cargar();
@@ -442,7 +451,10 @@ export default function CajaPage() {
                 <div className="pos-header-right">
                     <Button variant="outline" onClick={cargarHistorialVentas}>📊 Historial</Button>
                     <Button variant="outline" onClick={() => setShowNotas(true)}>📝 Notas</Button>
-                    {operator?.permissions?.length > 0 && (
+                    {puedeIngresar && (
+                        <Button variant="outline" onClick={() => setIngreso({ articleId: '' })}>📦 Ingreso rápido</Button>
+                    )}
+                    {operator?.permissions?.some((p) => MODULOS_PANEL.includes(p)) && (
                         <Button variant="outline" onClick={() => navigate('/panel')}>🔐 Panel</Button>
                     )}
                     <Button variant="outline" onClick={() => caja ? setModal('cerrar') : abrirModalApertura()}>
@@ -462,8 +474,8 @@ export default function CajaPage() {
                         <button
                             key={a._id}
                             className="pos-card"
-                            disabled={a.stock <= 0}
-                            onClick={() => agregar(a)}
+                            disabled={a.stock <= 0 && !puedeIngresar}
+                            onClick={() => a.stock <= 0 ? setIngreso({ articleId: a._id }) : agregar(a)}
                         >
                             {(a.imageUrl || a.image_url || a.image) && (a.imageUrl || a.image_url || a.image).trim() && (
                                 <img src={a.imageUrl || a.image_url || a.image} alt={a.name} className="pos-card-img" referrerPolicy="no-referrer" onError={(e) => { e.target.style.display = 'none'; }} />
@@ -473,7 +485,9 @@ export default function CajaPage() {
                                 <span className="pos-card-name">{a.name}</span>
                                 <span className="pos-card-price">{fmt(a.salePrice)}</span>
                                 <span className={`pos-card-stock ${a.stock <= 0 ? 'agotado' : ''}`}>
-                                    {a.stock <= 0 ? 'Agotado' : `Stock: ${a.stock}`}
+                                    {a.stock <= 0
+                                        ? `Agotado${puedeIngresar ? ' · tocá para cargar' : ''}`
+                                        : `Stock: ${a.stock}${a.lowStock ? ' · queda poco' : ''}`}
                                 </span>
                             </div>
                         </button>
@@ -553,6 +567,20 @@ export default function CajaPage() {
                 />
             )}
 
+            {ingreso && (
+                <ModalIngresoRapido
+                    articulos={articulos}
+                    articleId={ingreso.articleId}
+                    onClose={() => setIngreso(null)}
+                    onListo={(art, cantidad) => {
+                        setIngreso(null);
+                        setErrorCobro(null);
+                        mostrarAviso('ok', `${art.name}: +${cantidad} al stock`);
+                        recargarArticulos();
+                    }}
+                />
+            )}
+
             {modal === 'cobrar' && (
                 <div className="pos-modal-overlay" onClick={() => { if (!ocupado) setModal(null); }}>
                     <div className="pos-modal" onClick={(e) => e.stopPropagation()}>
@@ -587,6 +615,11 @@ export default function CajaPage() {
                             <span>Total ({ultimaVenta.paymentMethod})</span>
                             <strong>{fmt(ultimaVenta.total)}</strong>
                         </div>
+                        {ultimaVenta.lowStockWarnings?.length > 0 && (
+                            <p className="pos-aviso">
+                                Queda poco stock: {ultimaVenta.lowStockWarnings.map((w) => `${w.name} (${w.quantity})`).join(', ')}
+                            </p>
+                        )}
                         <div className="pos-modal-actions">
                             <Button variant="success" onClick={() => imprimirTicket(ultimaVenta)}>🖨 Imprimir ticket</Button>
                             <Button variant="link" onClick={() => setUltimaVenta(null)}>Nueva venta (o escaneá el próximo producto)</Button>

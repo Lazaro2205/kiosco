@@ -13,6 +13,8 @@ import {
     Users,
     ShieldCheck,
     Barcode,
+    History,
+    Store,
 } from 'lucide-react';
 import { usaClerk } from '../../lib/auth';
 import { useOrganizacion } from '../../hooks/useOrganizacion';
@@ -36,6 +38,8 @@ import { ReportesPage } from './reportes';
 import { HistorialCajaPage } from './historial-caja';
 import { AccesosPage } from './accesos';
 import { EscanerPage } from './escaner';
+import { MovimientosPage } from './movimientos';
+import { EmpresaPage } from './empresa';
 
 const NAV_ITEMS = [
     { href: '/admin', end: true, label: 'Resumen', icon: LayoutDashboard },
@@ -45,11 +49,13 @@ const NAV_ITEMS = [
     { href: '/admin/notas',        label: 'Notas', icon: StickyNote },
     { href: '/admin/articulos',    label: 'Artículos', icon: Package },
     { href: '/admin/escaner',      label: 'Ingreso por escáner', icon: Barcode },
+    { href: '/admin/movimientos',  label: 'Movimientos de stock', icon: History },
     { href: '/admin/compras',      label: 'Compras', icon: Truck },
     { href: '/admin/cajas',        label: 'Cajas', icon: Banknote },
     { href: '/admin/sucursales',   label: 'Sucursales', icon: Building2 },
     { href: '/admin/operarios',    label: 'Operarios', icon: Users },
     { href: '/admin/accesos',      label: 'Accesos', icon: ShieldCheck },
+    { href: '/admin/empresa',      label: 'Mi empresa', icon: Store },
 ];
 
 export default function AdminArea() {
@@ -129,6 +135,8 @@ function PanelDueno({ usuario }) {
                 <Route path="accesos" element={<AccesosPage />} />
                 <Route path="articulos" element={<ProductosPage />} />
                 <Route path="escaner" element={<EscanerPage />} />
+                <Route path="movimientos" element={<MovimientosPage />} />
+                <Route path="empresa" element={<EmpresaPage org={org} onCambio={refresh} />} />
                 <Route path="compras" element={<ComprasPage />} />
                 <Route path="cajas" element={<HistorialCajaPage />} />
                 <Route path="*" element={<Navigate to="/admin" replace />} />

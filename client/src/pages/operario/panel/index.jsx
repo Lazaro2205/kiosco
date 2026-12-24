@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { getCodigosAccesoPos, getPanelModulo } from '../../../api';
+import { getCodigosAccesoPos, getPanelModulo, MODULOS_PANEL } from '../../../api';
 import { useOperatorStore } from '../../../store/operatorStore';
 import { Sidebar } from '../../../components/layout/Sidebar';
 import { Button } from '../../../components/ui/Button';
@@ -20,9 +20,8 @@ export default function PanelOperario() {
         getCodigosAccesoPos().then(({ data }) => setCodigos(data.data)).catch(console.error);
     }, []);
 
-    // stock_ingreso_rapido habilita una acción de la caja, no es una pantalla.
     const permitidos = codigos.filter((c) =>
-        c.code !== 'stock_ingreso_rapido' && operator?.permissions?.includes(c.code)
+        MODULOS_PANEL.includes(c.code) && operator?.permissions?.includes(c.code)
     );
 
     const verModulo = async (code) => {

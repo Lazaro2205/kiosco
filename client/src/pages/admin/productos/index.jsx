@@ -4,6 +4,7 @@ import { fmt } from '../../../lib/format';
 import { useArticulos } from '../../../hooks/useArticulos';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
+import { Badge } from '../../../components/ui/Badge';
 import { Card } from '../../../components/ui/Card';
 import { Table, TableHeader, TableBody, TableRow, Th, Td } from '../../../components/ui/Table';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -17,12 +18,14 @@ const ITEMS_PER_PAGE = 10;
 
 export const ProductosPage = () => {
     const [branchId, setBranchId] = useState('');
-    const { articulos, sucursales, categorias: categoriasData, loading, error, refresh, crear, editar, darDeBaja, actualizarStock, crearCategoria, editarCategoria, toggleCategoria } = useArticulos(branchId);
+    const { articulos, sucursales, categorias: categoriasData, loading, error, refresh, crear, editar, darDeBaja, actualizarStock, actualizarMinimo, crearCategoria, editarCategoria, toggleCategoria } = useArticulos(branchId);
 
     const [form, setForm] = useState({ code: '', barcode: '', name: '', category: '', salePrice: '', imageUrl: '' });
     const [editando, setEditando] = useState(null);
     const [buscandoOFF, setBuscandoOFF] = useState(false);
     const [editingStock, setEditingStock] = useState({});
+    const [editingMin, setEditingMin] = useState({});
+    const [soloBajo, setSoloBajo] = useState(false);
     const [showCatModal, setShowCatModal] = useState(false);
     const [showProdModal, setShowProdModal] = useState(false);
     const [filtroCategoria, setFiltroCategoria] = useState('');
@@ -43,8 +46,13 @@ export const ProductosPage = () => {
         return [...set].sort((a, b) => a.localeCompare(b, 'es'));
     }, [articulos, categoriasData]);
 
+    // lowStock solo viene con una sucursal elegida y en los planes pagos.
+    const hayAvisos = articulos.some((a) => 'lowStock' in a);
+    const cantidadBajo = articulos.filter((a) => a.lowStock).length;
+
     const articulosFiltrados = useMemo(() => {
         let list = articulos;
+        if (soloBajo && hayAvisos) list = list.filter((a) => a.lowStock);
         if (filtroCategoria) list = list.filter((a) => a.category === filtroCategoria);
         if (busqueda.trim()) {
             const q = busqueda.toLowerCase();
@@ -53,7 +61,7 @@ export const ProductosPage = () => {
             );
         }
         return list;
-    }, [articulos, filtroCategoria, busqueda]);
+    }, [articulos, filtroCategoria, busqueda, soloBajo, hayAvisos]);
 
     const totalPaginas = Math.ceil(articulosFiltrados.length / ITEMS_PER_PAGE) || 1;
     const inicio = (paginaActual - 1) * ITEMS_PER_PAGE;
@@ -79,6 +87,8 @@ export const ProductosPage = () => {
 
     const handleBranchChange = (val) => {
         setBranchId(val === TODAS_CATS ? '' : val);
+        setEditingStock({});
+        setEditingMin({});
         setPaginaActual(1);
     };
 
@@ -150,6 +160,15 @@ export const ProductosPage = () => {
         } catch (err) { alert(err.response?.data?.message || 'Error al actualizar stock'); }
     };
 
+    const guardarMinimo = async (articleId) => {
+        const min = editingMin[articleId];
+        if (min === undefined) return;
+        try {
+            await actualizarMinimo(articleId, min === '' ? '' : Number(min));
+            setEditingMin((prev) => { const n = { ...prev }; delete n[articleId]; return n; });
+        } catch (err) { alert(err.response?.data?.message || 'Error al guardar el stock mínimo'); }
+    };
+
     const imgUrl = (a) => a.imageUrl || a.image_url || a.image || '';
 
     return (
@@ -180,6 +199,16 @@ export const ProductosPage = () => {
                             {sucursales.map((b) => <SelectItem key={b._id} value={b._id}>{b.name}</SelectItem>)}
                         </SelectContent>
                     </Select>
+                    {hayAvisos && (
+                        <Button
+                            type="button"
+                            variant={soloBajo ? 'default' : 'outline'}
+                            aria-pressed={soloBajo}
+                            onClick={() => { setSoloBajo(!soloBajo); setPaginaActual(1); }}
+                        >
+                            Bajo stock ({cantidadBajo})
+                        </Button>
+                    )}
                     <Button type="button" variant="outline" onClick={() => setShowCatModal(true)}>
                         <Tags size={16} />
                         Categorías
@@ -203,6 +232,7 @@ export const ProductosPage = () => {
                                     <Th className="text-right">Precio</Th>
                                     <Th>Código</Th><Th>Barras</Th>
                                     {branchId && <Th className="text-right">Stock</Th>}
+                                    {branchId && <Th className="text-right">Mínimo</Th>}
                                     {branchId && <Th className="text-right">Costo prom.</Th>}
                                     <Th className="text-right">Acciones</Th>
                                 </TableRow>
@@ -210,7 +240,10 @@ export const ProductosPage = () => {
                             <TableBody>
                                 {articulosPaginados.map((a) => (
                                     <TableRow key={a._id}>
-                                        <Td><strong>{a.name}</strong></Td>
+                                        <Td>
+                                            <strong>{a.name}</strong>
+                                            {a.lowStock && <Badge variant="warning" className="ml-2">Bajo stock</Badge>}
+                                        </Td>
                                         <Td>
                                             {a.category
                                                 ? <span className="inline-block rounded-full bg-primary/10 px-2 py-0.5 text-sm font-semibold whitespace-nowrap text-primary">{a.category}</span>
@@ -234,7 +267,28 @@ export const ProductosPage = () => {
                                                 </div>
                                             </Td>
                                         )}
-                                        {branchId && <Td className="text-right">{fmt(a.avgCost)}</Td>}
+                                        {branchId && (
+                                            <Td className="text-right">
+                                                <div className="flex items-center justify-end gap-1">
+                                                    <Input
+                                                        type="number" min="0" className="h-7 w-16 px-1.5 text-right" placeholder="—"
+                                                        aria-label={`Stock mínimo de ${a.name}`}
+                                                        value={editingMin[a._id] ?? a.minStock ?? ''}
+                                                        onChange={(e) => setEditingMin((prev) => ({ ...prev, [a._id]: e.target.value }))}
+                                                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); guardarMinimo(a._id); } }}
+                                                    />
+                                                    {editingMin[a._id] !== undefined && editingMin[a._id] !== String(a.minStock ?? '') && (
+                                                        <Button variant="outline" size="sm" onClick={() => guardarMinimo(a._id)} title="Guardar mínimo">✓</Button>
+                                                    )}
+                                                </div>
+                                            </Td>
+                                        )}
+                                        {branchId && (
+                                            <Td className="text-right">
+                                                {fmt(a.avgCost)}
+                                                {a.pendingCostQty > 0 && <div className="text-xs text-muted-foreground">{a.pendingCostQty} u. sin costo</div>}
+                                            </Td>
+                                        )}
                                         <Td className="text-right whitespace-nowrap">
                                             <div className="flex justify-end gap-1.5">
                                                 <Button

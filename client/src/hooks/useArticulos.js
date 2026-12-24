@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-    getArticulos, createArticulo, updateArticulo, deleteArticulo, updateStock, getBranches,
+    getArticulos, createArticulo, updateArticulo, deleteArticulo, updateStock, setMinStock, getBranches,
     getCategories, createCategory as apiCreateCat, updateCategory as apiUpdateCat,
     toggleCategoryActive as apiToggleCat, deleteCategory as apiDeleteCat,
 } from '../api';
@@ -50,6 +50,11 @@ export function useArticulos(branchId = '') {
         await refresh();
     };
 
+    const actualizarMinimo = async (id, minStock) => {
+        await setMinStock(id, branchId, minStock);
+        await refresh();
+    };
+
     // CRUD de categorías
     const crearCategoria = async (payload) => {
         const r = await apiCreateCat(payload);
@@ -74,7 +79,7 @@ export function useArticulos(branchId = '') {
 
     return {
         articulos, sucursales, categorias, loading, error, refresh,
-        crear, editar, darDeBaja, actualizarStock,
+        crear, editar, darDeBaja, actualizarStock, actualizarMinimo,
         crearCategoria, editarCategoria, eliminarCategoria, toggleCategoria
     };
 }

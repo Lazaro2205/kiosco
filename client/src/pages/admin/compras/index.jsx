@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect } from 'react';
 import { fmt } from '../../../lib/format';
+import { getStockMovements } from '../../../api';
 import { useCompras } from '../../../hooks/useCompras';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
+import { Badge } from '../../../components/ui/Badge';
 import { Card } from '../../../components/ui/Card';
 import { Table, TableHeader, TableBody, TableRow, Th, Td } from '../../../components/ui/Table';
 import { EmptyState } from '../../../components/ui/EmptyState';
@@ -12,12 +14,16 @@ const METODOS = ['efectivo', 'transferencia', 'mercadopago', 'tarjeta'];
 const NUEVO_PROVEEDOR = '__nuevo__';
 
 export const ComprasPage = () => {
-    const { compras, articulos, sucursales, proveedores, categorias, loading, registrarCompra, crearProveedor, crearArticulo } = useCompras();
+    const { compras, articulos, sucursales, proveedores, categorias, loading, registrarCompra, confirmarCompra, crearProveedor, crearArticulo } = useCompras();
 
     const [cab, setCab] = useState({ branchId: '', supplierId: '', paymentMethod: 'transferencia', notes: '' });
     const [items, setItems] = useState([]);
     const [temp, setTemp] = useState({ articleId: '', quantity: '', unitCost: '', name: '', lote: '', fechaVencimiento: '' });
     const [ocupado, setOcupado] = useState(false);
+
+    // Ingresos rápidos sin costo del artículo elegido, y los que cubre el ítem.
+    const [ingresos, setIngresos] = useState([]);
+    const [cubiertos, setCubiertos] = useState([]);
 
     const [nuevoProv, setNuevoProv] = useState(null);
 
@@ -28,6 +34,30 @@ export const ComprasPage = () => {
     const [creandoArticulo, setCreandoArticulo] = useState(false);
     const [dropdownAbierto, setDropdownAbierto] = useState(false);
     const dropdownRef = useRef(null);
+
+    useEffect(() => {
+        let vigente = true;
+        setIngresos([]);
+        setCubiertos([]);
+        if (cab.branchId && temp.articleId) {
+            getStockMovements({
+                branchId: cab.branchId, articleId: temp.articleId,
+                type: 'ingreso_rapido', costPending: true, limit: 200
+            })
+                .then(({ data }) => { if (vigente) setIngresos(data.data); })
+                .catch(console.error);
+        }
+        return () => { vigente = false; };
+    }, [cab.branchId, temp.articleId]);
+
+    // No se ofrecen los que ya están en esta compra o en otra en revisión.
+    const usados = new Set([
+        ...items.flatMap((i) => i.quickEntryIds || []),
+        ...compras.filter((c) => c.status === 'en_revision').flatMap((c) => c.items.flatMap((i) => i.quickEntryIds || []))
+    ]);
+    const ingresosLibres = ingresos.filter((m) => !usados.has(m._id));
+    // Los ingresos rápidos son de una sucursal: con alguno en la compra, no se cambia.
+    const sucursalFija = items.some((i) => i.quickEntryIds);
 
     // Cerrar dropdown al hacer click fuera
     useEffect(() => {
@@ -105,7 +135,9 @@ export const ComprasPage = () => {
             quantity: parseInt(temp.quantity, 10),
             unitCost: Number(temp.unitCost),
             lote: temp.lote?.trim() || undefined,
-            fechaVencimiento: temp.fechaVencimiento || undefined
+            fechaVencimiento: temp.fechaVencimiento || undefined,
+            quickEntryIds: cubiertos.length ? cubiertos : undefined,
+            cubre: ingresosLibres.filter((m) => cubiertos.includes(m._id)).reduce((s, m) => s + m.quantity, 0)
         }]);
         setTemp({ articleId: '', quantity: '', unitCost: '', name: '', lote: '', fechaVencimiento: '' });
         setModoProducto(null);
@@ -120,16 +152,38 @@ export const ComprasPage = () => {
         } catch (err) { alert(err.response?.data?.message || 'Error al crear el proveedor'); }
     };
 
-    const registrar = async () => {
+    // motivo: si viene, la compra queda en revisión en vez de aplicarse.
+    const registrar = async (motivo) => {
         if (!cab.branchId) return alert('Elegí la sucursal destino');
         if (items.length === 0) return alert('Agregá al menos un artículo');
         setOcupado(true);
         try {
-            await registrarCompra({ ...cab, supplierId: cab.supplierId || undefined, items });
+            const compra = await registrarCompra({
+                ...cab,
+                supplierId: cab.supplierId || undefined,
+                items: items.map(({ cubre, ...item }) => item),
+                review: motivo ? { reason: motivo } : undefined
+            });
             setItems([]);
             setCab({ branchId: '', supplierId: '', paymentMethod: 'transferencia', notes: '' });
-            alert('Compra registrada: stock y costos promedio actualizados.');
+            alert(compra.status === 'en_revision'
+                ? `La compra quedó en revisión y todavía no cambió el stock.\nMotivo: ${compra.review?.reason}`
+                : 'Compra registrada: stock y costos promedio actualizados.');
         } catch (err) { alert(err.response?.data?.message || 'Error al registrar la compra'); }
+        finally { setOcupado(false); }
+    };
+
+    const ponerEnRevision = () => {
+        const motivo = window.prompt('¿Por qué queda en revisión?');
+        if (motivo?.trim()) registrar(motivo.trim());
+    };
+
+    const confirmar = async (compra) => {
+        const nota = window.prompt('¿Cómo se resolvió? Al confirmar se suma el stock y se registra el gasto.');
+        if (!nota?.trim()) return;
+        setOcupado(true);
+        try { await confirmarCompra(compra._id, nota.trim()); }
+        catch (err) { alert(err.response?.data?.message || 'Error al confirmar la compra'); }
         finally { setOcupado(false); }
     };
 
@@ -142,7 +196,7 @@ export const ComprasPage = () => {
             <Card className="mb-6">
                 <h3 className="m-0 mb-3 text-base font-semibold text-foreground">Nueva compra</h3>
                 <div className="mb-2.5 flex flex-wrap gap-2.5">
-                    <Select value={cab.branchId} onValueChange={(v) => setCab({ ...cab, branchId: v })}>
+                    <Select value={cab.branchId} disabled={sucursalFija} onValueChange={(v) => setCab({ ...cab, branchId: v })}>
                         <SelectTrigger><SelectValue placeholder="Sucursal destino *" /></SelectTrigger>
                         <SelectContent>
                             {sucursales.map((b) => <SelectItem key={b._id} value={b._id}>{b.name}</SelectItem>)}
@@ -291,6 +345,24 @@ export const ComprasPage = () => {
                     </div>
                 )}
 
+                {temp.articleId && ingresosLibres.length > 0 && (
+                    <div className="mb-3 rounded-md border border-dashed p-3 text-sm">
+                        <p className="m-0 mb-2">
+                            Ya se cargaron unidades de este artículo desde la caja, sin costo. Marcá las que vienen en esta compra para no sumarlas dos veces:
+                        </p>
+                        {ingresosLibres.map((m) => (
+                            <label key={m._id} className="flex cursor-pointer items-center gap-2 py-0.5">
+                                <input
+                                    type="checkbox"
+                                    checked={cubiertos.includes(m._id)}
+                                    onChange={(e) => setCubiertos((c) => e.target.checked ? [...c, m._id] : c.filter((id) => id !== m._id))}
+                                />
+                                {m.quantity} u. · {new Date(m.createdAt).toLocaleDateString('es-AR')} · {m.by?.name || 'Operario'}{m.reason ? ` · ${m.reason}` : ''}
+                            </label>
+                        ))}
+                    </div>
+                )}
+
                 {items.length > 0 && (
                     <>
                         <Table compact className="mb-3">
@@ -307,7 +379,15 @@ export const ComprasPage = () => {
                             <TableBody>
                                 {items.map((i, idx) => (
                                     <TableRow key={idx}>
-                                        <Td>{i.name}</Td>
+                                        <Td>
+                                            {i.name}
+                                            {i.quickEntryIds && (
+                                                <div className="text-xs text-muted-foreground">
+                                                    Cubre {i.cubre} u. ya cargadas en la caja
+                                                    {i.quantity < i.cubre && ' · trae menos, va a quedar en revisión'}
+                                                </div>
+                                            )}
+                                        </Td>
                                         <Td className="text-xs text-muted-foreground">
                                             {i.lote || i.fechaVencimiento ? (
                                                 <>L: {i.lote || '-'} | V: {i.fechaVencimiento ? new Date(i.fechaVencimiento).toLocaleDateString('es-AR', { timeZone: 'UTC' }) : '-'}</>
@@ -323,9 +403,12 @@ export const ComprasPage = () => {
                         </Table>
                         <div className="flex flex-wrap items-center justify-between gap-3">
                             <strong>Total: {fmt(total)}</strong>
-                            <Button disabled={ocupado} onClick={registrar}>
-                                {ocupado ? 'Registrando…' : 'Registrar compra'}
-                            </Button>
+                            <div className="flex gap-2">
+                                <Button variant="outline" disabled={ocupado} onClick={ponerEnRevision}>Poner en revisión</Button>
+                                <Button disabled={ocupado} onClick={() => registrar()}>
+                                    {ocupado ? 'Registrando…' : 'Registrar compra'}
+                                </Button>
+                            </div>
                         </div>
                     </>
                 )}
@@ -338,7 +421,7 @@ export const ComprasPage = () => {
                 ) : (
                     <Table>
                         <TableHeader>
-                            <TableRow><Th>Fecha</Th><Th>Proveedor</Th><Th>Ítems</Th><Th>Método</Th><Th className="text-right">Total</Th></TableRow>
+                            <TableRow><Th>Fecha</Th><Th>Proveedor</Th><Th>Ítems</Th><Th>Método</Th><Th>Estado</Th><Th className="text-right">Total</Th></TableRow>
                         </TableHeader>
                         <TableBody>
                             {compras.map((c) => (
@@ -347,6 +430,15 @@ export const ComprasPage = () => {
                                     <Td>{c.supplierName || '—'}</Td>
                                     <Td>{c.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}</Td>
                                     <Td>{c.paymentMethod}</Td>
+                                    <Td>
+                                        {c.status === 'en_revision' ? (
+                                            <div className="flex flex-col items-start gap-1">
+                                                <Badge variant="warning">En revisión</Badge>
+                                                <span className="text-xs text-muted-foreground">{c.review?.reason}</span>
+                                                <Button variant="outline" size="sm" disabled={ocupado} onClick={() => confirmar(c)}>Confirmar</Button>
+                                            </div>
+                                        ) : <Badge variant="success">Confirmada</Badge>}
+                                    </Td>
                                     <Td className="text-right"><strong>{fmt(c.total)}</strong></Td>
                                 </TableRow>
                             ))}
