@@ -14,12 +14,16 @@ import {
     ShieldCheck,
     Barcode,
 } from 'lucide-react';
+import { usaClerk } from '../../lib/auth';
 import { useOrganizacion } from '../../hooks/useOrganizacion';
 import { Sidebar } from '../../components/layout/Sidebar';
 import { Button } from '../../components/ui/Button';
 import { Input } from '../../components/ui/Input';
 import { Label } from '../../components/ui/Label';
 
+import { ClerkArea, UsuarioClerk } from './components/ClerkArea';
+import { ElegirEmpresa } from './components/ElegirEmpresa';
+import { PantallaCentrada } from './components/PantallaCentrada';
 import { ResumenPage } from './resumen';
 import { LocalesPage } from './locales';
 import { EmpleadosPage } from './empleados';
@@ -49,12 +53,40 @@ const NAV_ITEMS = [
 ];
 
 export default function AdminArea() {
-    const { org, crear } = useOrganizacion();
+    if (!usaClerk) return <PanelDueno usuario={<UsuarioDev />} />;
+    return (
+        <ClerkArea>
+            <PanelDueno usuario={<UsuarioClerk />} />
+        </ClerkArea>
+    );
+}
 
-    if (org === undefined) {
-        return <div className="flex min-h-screen items-center justify-center text-muted-foreground">Cargando…</div>;
+const UsuarioDev = () => (
+    <>
+        <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">AD</div>
+        <div className="truncate text-sm font-semibold group-data-[collapsible=icon]:hidden">Admin (Modo Dev)</div>
+    </>
+);
+
+function PanelDueno({ usuario }) {
+    const { estado, org, orgs, bloqueadas, error, refresh, crear, elegir } = useOrganizacion();
+
+    if (estado === 'cargando') return <PantallaCentrada>Cargando…</PantallaCentrada>;
+    if (estado === 'error') {
+        return (
+            <PantallaCentrada pie={usuario}>
+                <p className="m-0 text-destructive">{error.message}</p>
+                {!usaClerk && error.status === 401 && (
+                    <p className="m-0 text-sm">
+                        El server pide login con Clerk. Completá VITE_CLERK_PUBLISHABLE_KEY en client/.env y reiniciá el front.
+                    </p>
+                )}
+                <Button onClick={refresh}>Reintentar</Button>
+            </PantallaCentrada>
+        );
     }
-    if (org === null) return <Onboarding onCrear={crear} />;
+    if (estado === 'elegir') return <ElegirEmpresa empresas={orgs} onElegir={elegir} pie={usuario} />;
+    if (estado === 'sin-empresa') return <Onboarding onCrear={crear} pie={usuario} />;
 
     return (
         <Sidebar
@@ -69,12 +101,23 @@ export default function AdminArea() {
             }
             items={NAV_ITEMS}
             footer={
-                <div className="flex items-center gap-3 rounded-lg border border-sidebar-border bg-sidebar-accent/60 p-2 group-data-[collapsible=icon]:justify-center">
-                    <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">AD</div>
-                    <div className="truncate text-sm font-semibold group-data-[collapsible=icon]:hidden">Admin (Modo Dev)</div>
+                <div className="flex flex-col gap-2">
+                    {orgs.length > 1 && (
+                        <Button variant="outline" size="sm" className="group-data-[collapsible=icon]:hidden" onClick={() => elegir(null)}>
+                            Cambiar de empresa
+                        </Button>
+                    )}
+                    <div className="flex items-center gap-3 rounded-lg border border-sidebar-border bg-sidebar-accent/60 p-2 group-data-[collapsible=icon]:justify-center">
+                        {usuario}
+                    </div>
                 </div>
             }
         >
+            {bloqueadas.length > 0 && (
+                <p className="mt-0 mb-4 rounded-md border border-border bg-muted/50 px-4 py-3 text-sm">
+                    Te invitaron como dueño de {bloqueadas.map((e) => e.name).join(', ')}, pero tu plan no permite sumar más empresas.
+                </p>
+            )}
             <Routes>
                 <Route index element={<ResumenPage />} />
                 <Route path="venta" element={<VentasPage />} />
@@ -94,7 +137,7 @@ export default function AdminArea() {
     );
 }
 
-function Onboarding({ onCrear }) {
+function Onboarding({ onCrear, pie }) {
     const [name, setName] = useState('');
     const [taxId, setTaxId] = useState('');
     const [error, setError] = useState(null);
@@ -112,8 +155,8 @@ function Onboarding({ onCrear }) {
     };
 
     return (
-        <div className="flex min-h-screen items-center justify-center bg-[linear-gradient(135deg,#eef2ff_0%,var(--background)_100%)] p-5">
-            <form onSubmit={crear} className="w-full max-w-[440px] rounded-2xl border border-border bg-card px-8 py-9 shadow-[0_10px_40px_rgba(24,24,27,0.08)]">
+        <PantallaCentrada pie={pie}>
+            <form onSubmit={crear} className="w-full max-w-[440px] text-left text-foreground rounded-2xl border border-border bg-card px-8 py-9 shadow-[0_10px_40px_rgba(24,24,27,0.08)]">
                 <div className="mb-6 text-center">
                     <h1 className="mt-0 mb-2 font-heading text-xl">¡Bienvenido a FitoShop! 👋</h1>
                     <p className="m-0 text-sm text-muted-foreground">
@@ -136,6 +179,6 @@ function Onboarding({ onCrear }) {
                     </Button>
                 </div>
             </form>
-        </div>
+        </PantallaCentrada>
     );
 }

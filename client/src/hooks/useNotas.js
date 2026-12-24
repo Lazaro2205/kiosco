@@ -16,7 +16,7 @@ export function useNotas(branchId = '') {
             setNotes(resNotes.data.data || []);
             setBranches(resBranches.data.data || []);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar notas');
+            setError(e.response?.data?.message || 'Error al cargar notas');
         } finally {
             setLoading(false);
         }

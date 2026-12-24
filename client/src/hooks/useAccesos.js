@@ -15,7 +15,7 @@ export function useAccesos() {
             setOperarios(ops.data.data);
             setCodigos(cods.data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar accesos');
+            setError(e.response?.data?.message || 'Error al cargar accesos');
         } finally {
             setLoading(false);
         }

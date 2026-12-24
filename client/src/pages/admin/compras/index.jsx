@@ -125,7 +125,7 @@ export const ComprasPage = () => {
         if (items.length === 0) return alert('Agregá al menos un artículo');
         setOcupado(true);
         try {
-            await registrarCompra({ ...cab, items });
+            await registrarCompra({ ...cab, supplierId: cab.supplierId || undefined, items });
             setItems([]);
             setCab({ branchId: '', supplierId: '', paymentMethod: 'transferencia', notes: '' });
             alert('Compra registrada: stock y costos promedio actualizados.');

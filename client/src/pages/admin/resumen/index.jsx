@@ -14,13 +14,14 @@ const ITEMS_PER_PAGE = 8;
 export const ResumenPage = () => {
     const [branchId, setBranchId] = useState('');
     const [paginaActual, setPaginaActual] = useState(1);
-    const { resumen, movimientos = [], branches } = useResumen(branchId);
+    const { resumen, movimientos = [], branches, error } = useResumen(branchId);
 
     const handleBranchChange = (v) => {
         setBranchId(v === TODAS ? '' : v);
         setPaginaActual(1);
     };
 
+    if (!resumen && error) return <p className="text-destructive">{error}</p>;
     if (!resumen) return <p className="text-muted-foreground">Cargando…</p>;
 
     const totalPaginas = Math.ceil(movimientos.length / ITEMS_PER_PAGE) || 1;

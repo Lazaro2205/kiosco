@@ -15,7 +15,7 @@ export function useOperarios() {
             setOperarios(u.data.data);
             setSucursales(b.data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar operarios');
+            setError(e.response?.data?.message || 'Error al cargar operarios');
         } finally {
             setLoading(false);
         }

@@ -9,7 +9,7 @@ SaaS multi-empresa con **plan gratuito y planes pagos**. Cada empresa tiene due�
 
 ### Cómo funciona hoy
 
-- El **propietario** (dueño) crea su empresa (organización), sus **sucursales** y sus **operarios**. En el server, la API del dueño ya exige una sesión de **Clerk** (sin token válido responde 401). Solo en local, con `NODE_ENV=development` y `CLERK_SECRET_KEY` vacía, se monta `devAuth`, que entra siempre como el dueño de la empresa demo. El login de Clerk en el front todavía no está integrado.
+- El **propietario** (dueño) crea su empresa (organización), sus **sucursales** y sus **operarios**. En el server, la API del dueño ya exige una sesión de **Clerk** (sin token válido responde 401). Solo en local, con `NODE_ENV=development` y `CLERK_SECRET_KEY` vacía, se monta `devAuth`, que entra siempre como el dueño de la empresa demo. En el front, `/admin` pide login con Clerk si está `VITE_CLERK_PUBLISHABLE_KEY`; sin esa clave usa el modo desarrollo.
 - Cada **operario** loguea SIN Clerk (código de empresa + usuario + clave, JWT propio). Si tiene una sola sucursal asignada entra directo; si tiene varias, elige con cuál operar.
 - El operario **abre la caja** de su sucursal y registra **ventas con baja de stock** (tickets internos con modelo AFIP-ready).
 - El **stock** es por sucursal: catálogo de artículos con código, código de barras y precio de venta a nivel empresa; existencias y costo por sucursal.
@@ -47,7 +47,7 @@ La **v1 cubre lo del plan Esencial**; la IA y el cobro quedan para después. Sin
 | Base de datos | MongoDB Atlas (Mongoose) — multi-tenant por `orgId` |
 | Backend | Node.js + Express 5 (JavaScript, CommonJS), rutas → controllers → services → models |
 | Frontend | React 19 + Vite + Tailwind v4 + shadcn/ui + Zustand + React Router 7 |
-| Auth propietario | Clerk (back listo; en local sin clave usa `devAuth`, ver [Puesta en marcha](#puesta-en-marcha)) |
+| Auth propietario | Clerk (en local sin claves usa `devAuth`, ver [Puesta en marcha](#puesta-en-marcha)) |
 | Auth operario | JWT propio (bcrypt + jsonwebtoken) |
 
 ## Estructura
@@ -147,9 +147,9 @@ Con `MONGODB_URI` vacía, el server levanta un **MongoDB en memoria** con datos 
 
 Atlas ya viene como replica set, que es lo que necesitan las transacciones (venta, compra y cierre de caja).
 
-### Clerk (todavía no hace falta)
+### Clerk (opcional en local)
 
-La integración de Clerk está en desarrollo, así que **podés dejar `CLERK_SECRET_KEY` y `VITE_CLERK_PUBLISHABLE_KEY` vacías**. Cuando se integre: la Secret Key (`sk_test_...`) va en `server/.env` → `CLERK_SECRET_KEY` y la Publishable Key (`pk_test_...`) en `client/.env` → `VITE_CLERK_PUBLISHABLE_KEY`, ambas desde el dashboard de [clerk.com](https://clerk.com) → tu app → *API Keys*.
+Para trabajar en local **podés dejar `CLERK_SECRET_KEY` y `VITE_CLERK_PUBLISHABLE_KEY` vacías**: `/admin` entra como el dueño demo. Para probar el login real completá **las dos** (una sola no funciona bien) y reiniciá server y client: la Secret Key (`sk_test_...`) va en `server/.env` → `CLERK_SECRET_KEY` y la Publishable Key (`pk_test_...`) en `client/.env` → `VITE_CLERK_PUBLISHABLE_KEY`, ambas desde el dashboard de [clerk.com](https://clerk.com) → tu app → *API Keys*. El dueño entra por `/admin/ingresar` y se registra en `/admin/registro`. Con Clerk no se ve la empresa demo: cada cuenta nueva crea la suya.
 
 ### Variables de entorno
 
@@ -162,7 +162,7 @@ La integración de Clerk está en desarrollo, así que **podés dejar `CLERK_SEC
 | `server/.env` | `JWT_SECRET` | **sí** | Firma los tokens de los operarios |
 | `server/.env` | `CLERK_SECRET_KEY` | solo en producción | Verifica la sesión del dueño (Clerk). Vacía en desarrollo = `devAuth` |
 | `client/.env` | `VITE_API_URL` | no (`http://localhost:4000`) | URL de la API |
-| `client/.env` | `VITE_CLERK_PUBLISHABLE_KEY` | aún no | Clave pública de Clerk |
+| `client/.env` | `VITE_CLERK_PUBLISHABLE_KEY` | solo en producción | Clave pública de Clerk. Vacía en desarrollo = sin login |
 
 Al cambiar un `.env`, reiniciar el proceso correspondiente.
 

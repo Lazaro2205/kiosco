@@ -22,7 +22,7 @@ export function useResumen(branchId = '') {
             setMovimientos(m.data.data);
             setBranches(b.data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar resumen');
+            setError(e.response?.data?.message || 'Error al cargar resumen');
         } finally {
             setLoading(false);
         }

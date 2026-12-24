@@ -22,7 +22,7 @@ export function useArticulos(branchId = '') {
             setSucursales(b.data.data);
             setCategorias(c.data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar artículos');
+            setError(e.response?.data?.message || 'Error al cargar artículos');
         } finally {
             setLoading(false);
         }

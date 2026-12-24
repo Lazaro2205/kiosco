@@ -6,6 +6,8 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Login del dueño con Clerk en el front: `/admin/ingresar`, `/admin/registro` y cierre de sesión. Sin `VITE_CLERK_PUBLISHABLE_KEY` sigue el modo desarrollo (1.8).
+- Selector de empresa para el dueño que tiene varias; el front manda la elegida en `X-Org-Id` (1.8).
 - Freno contra intentos repetidos en el login de operarios: 5 claves mal del mismo usuario lo bloquean 15 minutos (429 `TOO_MANY_ATTEMPTS`); 50 fallos desde una IP la bloquean 15 minutos. Variable nueva `TRUST_PROXY` para cuando el server corre detrás de un proxy.
 - El server no arranca en producción sin `JWT_SECRET`, y avisa si falta `CORS_ORIGIN`.
 - Dependencias actualizadas con `npm audit fix` (sin saltos de versión mayor): de 13 vulnerabilidades quedan 2, que piden pasar a Mongoose 9.
@@ -34,6 +36,13 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Corregido
 
+- Adaptación del front al back nuevo (1.8):
+  - un error del server al entrar a `/admin` ya no muestra el alta de empresa;
+  - los errores al cargar datos muestran el mensaje del server;
+  - el ingreso por escáner pide el costo por unidad, que ahora es obligatorio;
+  - renombrar una categoría vuelve a funcionar;
+  - las notas de la caja y las compras sin proveedor ya no dan error 500;
+  - el panel del operario no muestra "Ingreso rápido de stock" como si fuera una pantalla.
 - El front no compilaba en Linux (deploy, CI): `sidebar`, `alert-dialog` y `dialog` importaban `button`, `input` y `skeleton` en minúscula, pero los archivos son `Button.jsx`, `Input.jsx` y `Skeleton.jsx`. Windows no distingue mayúsculas y por eso no se notaba.
 - El ajuste manual de stock ya no pisa la cantidad sin registro, valida que la cantidad sea un entero válido y que el artículo y la sucursal sean de la empresa (3.1).
 - El asiento de una venta queda ligado a su caja, así que los movimientos de caja muestran sus ventas (1.10).

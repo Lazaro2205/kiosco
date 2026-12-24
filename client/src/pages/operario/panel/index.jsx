@@ -20,7 +20,10 @@ export default function PanelOperario() {
         getCodigosAccesoPos().then(({ data }) => setCodigos(data.data)).catch(console.error);
     }, []);
 
-    const permitidos = codigos.filter((c) => operator?.permissions?.includes(c.code));
+    // stock_ingreso_rapido habilita una acción de la caja, no es una pantalla.
+    const permitidos = codigos.filter((c) =>
+        c.code !== 'stock_ingreso_rapido' && operator?.permissions?.includes(c.code)
+    );
 
     const verModulo = async (code) => {
         setActivo(code);

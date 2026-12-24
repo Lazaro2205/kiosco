@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react';
 import { Search, Tags, Plus, ChevronLeft, ChevronRight } from 'lucide-react';
 import { fmt } from '../../../lib/format';
 import { useArticulos } from '../../../hooks/useArticulos';
-import { updateArticulo } from '../../../api';
 import { Button } from '../../../components/ui/Button';
 import { Input } from '../../../components/ui/Input';
 import { Card } from '../../../components/ui/Card';
@@ -319,15 +318,11 @@ export const ProductosPage = () => {
                     categorias={categoriasData || []}
                     onClose={() => setShowCatModal(false)}
                     onCategoryRenamed={(oldName, newName) => {
-                        Promise.all(
-                            articulos.filter((a) => a.category === oldName).map((a) =>
-                                updateArticulo(a._id, { ...a, category: newName })
-                            )
-                        );
-                    }}
-                    onArticleCategoryChanged={(articleId, newCategory) => {
-                        const art = articulos.find((a) => a._id === articleId);
-                        if (art) updateArticulo(articleId, { ...art, category: newCategory });
+                        // Los artículos guardan la categoría por id: alcanza con renombrarla.
+                        const cat = categoriasData.find((c) => c.name === oldName);
+                        editarCategoria(cat._id, { name: newName })
+                            .then(() => setFiltroCategoria((f) => (f === oldName ? newName : f)))
+                            .catch((err) => alert(err.response?.data?.message || 'Error al renombrar la categoría'));
                     }}
                     onToggleActive={async (catId, active) => {
                         await toggleCategoria(catId, active);

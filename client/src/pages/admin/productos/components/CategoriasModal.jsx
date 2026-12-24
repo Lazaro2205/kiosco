@@ -6,7 +6,7 @@ import { Input } from '../../../../components/ui/Input';
 import { Modal } from '../../../../components/ui/Modal';
 import { DialogTitle } from '../../../../components/ui/dialog';
 
-export function CategoriasModal({ articulos, categorias, onClose, onCategoryRenamed, onArticleCategoryChanged, onToggleActive, onCreateCategory }) {
+export function CategoriasModal({ articulos, categorias, onClose, onCategoryRenamed, onToggleActive, onCreateCategory }) {
     const [expandida, setExpandida] = useState(null);
     const [editandoCat, setEditandoCat] = useState(null);
     const [nuevoNombre, setNuevoNombre] = useState('');

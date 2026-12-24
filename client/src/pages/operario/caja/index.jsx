@@ -403,6 +403,7 @@ export default function CajaPage() {
         try {
             await createPosNote({
                 ...noteForm,
+                supplierId: noteForm.supplierId || undefined,
                 items: noteItems,
                 title: noteForm.title.trim(),
                 description: noteForm.description.trim()

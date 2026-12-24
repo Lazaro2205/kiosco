@@ -20,9 +20,10 @@ import { Card } from '../../../components/ui/Card';
 // Escanear varias veces el MISMO producto suma 1 a la cantidad (sirve para
 // pasar cada unidad por el lector).
 //
-// Stock: si se completa el costo unitario, se registra como COMPRA (actualiza
-// costo promedio y descuenta la plata en contabilidad). Si se deja vacío, solo
-// se suman unidades. En ambos casos la suma es segura aunque la caja esté
+// Stock: el costo unitario es obligatorio para sumar unidades (lo exige el
+// server, así todo el stock tiene costo). Si se registra como COMPRA, además
+// descuenta la plata en contabilidad; si no, solo suma stock y actualiza el
+// costo promedio. En ambos casos la suma es segura aunque la caja esté
 // vendiendo al mismo tiempo.
 
 const METODOS = [
@@ -34,7 +35,7 @@ const METODOS = [
 
 const FORM_VACIO = {
     code: '', name: '', category: '', imageUrl: '',
-    precio: '', cantidad: '1', costo: '', pago: 'efectivo', lote: '', vencimiento: ''
+    precio: '', cantidad: '1', costo: '', compra: true, pago: 'efectivo', lote: '', vencimiento: ''
 };
 
 const selectClass = 'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm outline-none focus-visible:border-foreground/40';
@@ -134,7 +135,8 @@ export function EscanerPage() {
 
     const categoriaDelProducto = actual?.tipo === 'existente' ? actual.articulo.category : form.category;
     const requiereVencimiento = !!categoriasActivas.find((c) => c.name === categoriaDelProducto)?.requiereVencimiento;
-    const registraCompra = form.costo !== '';
+    const sumaUnidades = Number(form.cantidad) > 0;
+    const registraCompra = sumaUnidades && form.compra;
 
     const guardar = async (e) => {
         e?.preventDefault();
@@ -145,16 +147,17 @@ export function EscanerPage() {
 
         const cantidad = Number(form.cantidad || 0);
         const precio = Number(form.precio);
-        const costo = registraCompra ? Number(form.costo) : null;
+        const costo = Number(form.costo);
 
         if (!Number.isInteger(cantidad) || cantidad < 0) return setError('La cantidad tiene que ser un número entero');
         if (form.precio === '' || !Number.isFinite(precio) || precio < 0) return setError('Poné un precio de venta válido');
-        if (costo !== null && (!Number.isFinite(costo) || costo < 0)) return setError('El costo unitario no es válido');
+        if (cantidad > 0 && form.costo === '') return setError('Poné el costo unitario de lo que ingresa');
+        if (!Number.isFinite(costo) || costo < 0) return setError('El costo unitario no es válido');
         if (actual.tipo === 'nuevo' && !form.name.trim()) return setError('Falta el nombre del producto');
         if (actual.tipo === 'existente' && cantidad === 0 && precio === Number(actual.articulo.salePrice)) {
             return setError('No hay nada para guardar: sumá unidades o cambiá el precio');
         }
-        if (costo !== null && cantidad > 0 && requiereVencimiento && (!form.lote.trim() || !form.vencimiento)) {
+        if (registraCompra && requiereVencimiento && (!form.lote.trim() || !form.vencimiento)) {
             return setError('Esta categoría pide lote y fecha de vencimiento');
         }
 
@@ -190,7 +193,7 @@ export function EscanerPage() {
             }
 
             if (cantidad > 0) {
-                if (costo !== null) {
+                if (registraCompra) {
                     const item = { articleId: articulo._id, quantity: cantidad, unitCost: costo };
                     if (form.lote.trim()) item.lote = form.lote.trim();
                     if (form.vencimiento) item.fechaVencimiento = form.vencimiento;
@@ -201,7 +204,7 @@ export function EscanerPage() {
                         items: [item]
                     });
                 } else {
-                    await sumarStock(articulo._id, branchId, cantidad);
+                    await sumarStock(articulo._id, branchId, cantidad, costo);
                 }
             }
 
@@ -210,7 +213,7 @@ export function EscanerPage() {
                 nombre: articulo.name,
                 cantidad,
                 nuevo: creado,
-                compra: costo !== null && cantidad > 0,
+                compra: registraCompra,
                 hora: new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })
             }, ...h].slice(0, 15));
 
@@ -347,7 +350,7 @@ export function EscanerPage() {
                                 <Input id="esc-precio" type="number" min="0" step="0.01" value={form.precio} onChange={set('precio')} />
                             </div>
                             <div className="flex flex-col gap-1.5">
-                                <Label htmlFor="esc-costo">Costo unitario (opcional)</Label>
+                                <Label htmlFor="esc-costo">Costo unitario{sumaUnidades ? ' *' : ''}</Label>
                                 <Input
                                     id="esc-costo"
                                     type="number" min="0" step="0.01"
@@ -358,7 +361,17 @@ export function EscanerPage() {
                             </div>
                         </div>
 
-                        {registraCompra && Number(form.cantidad) > 0 && (
+                        {sumaUnidades && (
+                            <label className="flex cursor-pointer items-center gap-2 text-sm">
+                                <input
+                                    type="checkbox"
+                                    checked={form.compra}
+                                    onChange={(e) => setForm((f) => ({ ...f, compra: e.target.checked }))}
+                                />
+                                Registrar como compra
+                            </label>
+                        )}
+                        {registraCompra && (
                             <div className="grid gap-3 rounded-md border border-dashed p-3 sm:grid-cols-3">
                                 <p className="m-0 text-xs text-muted-foreground sm:col-span-3">
                                     Se va a registrar como <strong>compra</strong> por {fmt(Number(form.costo || 0) * Number(form.cantidad || 0))} (sale de contabilidad).
@@ -383,9 +396,9 @@ export function EscanerPage() {
                                 )}
                             </div>
                         )}
-                        {!registraCompra && Number(form.cantidad) > 0 && (
+                        {sumaUnidades && !registraCompra && (
                             <p className="m-0 text-xs text-muted-foreground">
-                                Sin costo: solo se suman unidades al stock, no se registra gasto.
+                                Solo se suma al stock con ese costo, no se registra el gasto en contabilidad.
                             </p>
                         )}
 

@@ -21,9 +21,24 @@ export const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:4000';
 
 export const apiOwner = axios.create({ baseURL: API_URL });
 
+// Empresa con la que trabaja el dueño (puede tener varias). El server la lee
+// del header X-Org-Id. Se guarda en localStorage para recordarla al volver, pero
+// cada pestaña usa la suya (esta variable): si en otra pestaña se elige otra
+// empresa, esta no cambia de empresa sin que se note.
+const EMPRESA_KEY = 'fs_owner_org_id';
+let empresaElegida = localStorage.getItem(EMPRESA_KEY);
+
+export const setEmpresaElegida = (id) => {
+    empresaElegida = id || null;
+    if (id) localStorage.setItem(EMPRESA_KEY, id);
+    else localStorage.removeItem(EMPRESA_KEY);
+};
+
 apiOwner.interceptors.request.use(async (config) => {
+    // Sin Clerk (modo desarrollo) no hay token: el server entra con devAuth.
     const token = await window.Clerk?.session?.getToken();
     if (token) config.headers.Authorization = `Bearer ${token}`;
+    if (empresaElegida) config.headers['X-Org-Id'] = empresaElegida;
     return config;
 });
 
@@ -59,9 +74,10 @@ export const loginOperario = (orgCode, username, password, branchId = undefined)
 
 // ─── Organización ───────────────────────────────────────────────────────────
 
-// Obtiene los datos de la organización del propietario autenticado.
-// Si no existe (primer ingreso), devuelve un error 404 que dispara el flujo
-// de onboarding. Se usa en pages/admin (vía useOrganizacion).
+// Empresa elegida (org) y todas las del dueño logueado (orgs). También acepta
+// sus invitaciones de co-dueño. Si no tiene empresa (primer ingreso), org viene
+// en null; si tiene varias y no eligió, además viene needsSelection en true.
+// Se usa en pages/admin (vía useOrganizacion).
 export const getOrganizacion = () => apiOwner.get('/api/organizations/me');
 
 // Crea la organización del propietario en el primer ingreso (onboarding).
@@ -117,10 +133,11 @@ export const updateStock = (id, branchId, quantity) =>
     apiOwner.patch(`/api/articles/${id}/stock`, { branchId, quantity });
 
 // Suma unidades al stock de una sucursal sin registrar compra (atómico: no
-// pisa ventas que estén ocurriendo en la caja al mismo tiempo).
+// pisa ventas que estén ocurriendo en la caja al mismo tiempo). El costo por
+// unidad es obligatorio: recalcula el costo promedio.
 // Se usa en pages/admin/escaner.
-export const sumarStock = (id, branchId, cantidad) =>
-    apiOwner.patch(`/api/articles/${id}/stock`, { branchId, increment: cantidad });
+export const sumarStock = (id, branchId, cantidad, unitCost) =>
+    apiOwner.patch(`/api/articles/${id}/stock`, { branchId, increment: cantidad, unitCost });
 
 // ─── Categorías ─────────────────────────────────────────────────────────────
 

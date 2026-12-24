@@ -49,11 +49,16 @@ export const EmpleadosPage = () => {
     const toggleBranchUser = async (user, branchId) => {
         const actuales = user.branchIds.map((b) => b._id || b);
         const nuevas = actuales.includes(branchId) ? actuales.filter((x) => x !== branchId) : [...actuales, branchId];
-        await actualizar(user._id, { branchIds: nuevas });
+        try {
+            await actualizar(user._id, { branchIds: nuevas });
+        } catch (err) { alert(err.response?.data?.message || 'Error al cambiar los locales'); }
     };
 
     const toggleActivo = async (user) => {
-        await actualizar(user._id, { active: !user.active });
+        // Reactivar puede fallar por el límite de operarios del plan.
+        try {
+            await actualizar(user._id, { active: !user.active });
+        } catch (err) { alert(err.response?.data?.message || 'Error al cambiar el estado'); }
     };
 
     const resetearClave = async (user) => {

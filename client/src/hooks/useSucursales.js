@@ -13,7 +13,7 @@ export function useSucursales() {
             const { data } = await getBranches();
             setSucursales(data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar sucursales');
+            setError(e.response?.data?.message || 'Error al cargar sucursales');
         } finally {
             setLoading(false);
         }

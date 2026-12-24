@@ -13,7 +13,7 @@ export function useCajas() {
             const { data } = await getCashSessions();
             setCajas(data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar cajas');
+            setError(e.response?.data?.message || 'Error al cargar cajas');
         } finally {
             setLoading(false);
         }

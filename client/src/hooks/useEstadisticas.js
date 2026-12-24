@@ -16,7 +16,7 @@ export function useEstadisticas(branchId = '') {
             setStats(resStats.data.data);
             setBranches(resBranches.data.data || []);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar estadísticas');
+            setError(e.response?.data?.message || 'Error al cargar estadísticas');
         } finally {
             setLoading(false);
         }

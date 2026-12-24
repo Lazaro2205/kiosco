@@ -30,7 +30,7 @@ export function useCompras() {
             setProveedores(p.data.data);
             setCategorias(cat.data.data);
         } catch (e) {
-            setError(e.response?.data?.error || 'Error al cargar compras');
+            setError(e.response?.data?.message || 'Error al cargar compras');
         } finally {
             setLoading(false);
         }
