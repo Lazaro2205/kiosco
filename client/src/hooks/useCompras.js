@@ -38,6 +38,13 @@ export function useCompras() {
 
     useEffect(() => { refresh(); }, [refresh]);
 
+    // Vuelve a pedir solo los artículos, por si se cargó alguno hace un momento.
+    const recargarArticulos = async () => {
+        const { data } = await getArticulos({ limit: 5000 });
+        setArticulos(data.data);
+        return data.data;
+    };
+
     const registrarCompra = async (payload) => {
         const r = await createCompra(payload);
         await refresh();
@@ -61,5 +68,5 @@ export function useCompras() {
         return r.data.data;
     };
 
-    return { compras, articulos, sucursales, proveedores, categorias, loading, error, refresh, registrarCompra, confirmarCompra, crearProveedor, crearArticulo };
+    return { compras, articulos, sucursales, proveedores, categorias, loading, error, refresh, recargarArticulos, registrarCompra, confirmarCompra, crearProveedor, crearArticulo };
 }

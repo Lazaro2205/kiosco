@@ -6,6 +6,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Agregado
 
+- Compras con lector de código de barras: escanear un artículo lo suma a la compra, y repetirlo suma otra unidad. Cantidad, costo, lote y vencimiento se completan en la lista. Un código desconocido abre el alta del producto, que ahora pide el precio de venta (3.7).
 - Pantallas del front para lo que ya estaba en el back:
   - Ingreso rápido en la caja, con aviso al quedarse sin stock y de poco stock en el ticket (3.2).
   - Stock mínimo y filtro "Bajo stock" en Artículos (3.2).
@@ -42,6 +43,7 @@ Registro de los cambios del proyecto. Quien mergea un PR actualiza este archivo 
 
 ### Corregido
 
+- Escanear con el cursor en una fecha ya no la cambia (3.7).
 - Adaptación del front al back nuevo (1.8):
   - un error del server al entrar a `/admin` ya no muestra el alta de empresa;
   - los errores al cargar datos muestran el mensaje del server;

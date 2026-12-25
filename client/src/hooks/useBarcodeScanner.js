@@ -13,25 +13,26 @@ import { useEffect, useRef } from 'react';
 //    escaneo con la ventana de cobro abierta podía registrar una venta.
 //
 // Si los caracteres del código cayeron dentro de un campo de texto (el lector
-// tipea donde esté el cursor), se borran de ese campo antes de avisar.
+// tipea donde esté el cursor), ese campo vuelve a su valor anterior antes de
+// avisar. Vale también para fechas, donde los números cambian el día o el año.
 
 const MAX_PAUSA_MS = 50;      // pausa máxima entre caracteres de un mismo escaneo
 const MAX_PAUSA_FIN_MS = 100; // pausa máxima entre el último carácter y el Enter
 const LARGO_MINIMO = 6;       // EAN-8 tiene 8; dejamos margen para códigos internos
 
-function quitarDelCampo(el, codigo) {
-    if (!el) return;
-    const tag = el.tagName;
-    if (tag !== 'INPUT' && tag !== 'TEXTAREA') return;
-    const valor = String(el.value ?? '');
-    if (!valor.endsWith(codigo)) return;
+const esCampo = (el) => el?.tagName === 'INPUT' || el?.tagName === 'TEXTAREA';
+
+// previo: { el, valor } del campo con foco justo antes del primer carácter.
+function restaurarCampo(previo) {
+    const el = document.activeElement;
+    if (!previo || previo.el !== el || el.value === previo.valor) return;
 
     // Setter nativo + evento 'input': así React se entera del cambio en
     // campos controlados (un simple el.value = ... no dispara onChange).
-    const proto = tag === 'INPUT' ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
+    const proto = el.tagName === 'INPUT' ? window.HTMLInputElement.prototype : window.HTMLTextAreaElement.prototype;
     const setter = Object.getOwnPropertyDescriptor(proto, 'value')?.set;
     if (!setter) return;
-    setter.call(el, valor.slice(0, valor.length - codigo.length));
+    setter.call(el, previo.valor);
     el.dispatchEvent(new Event('input', { bubbles: true }));
 }
 
@@ -48,6 +49,7 @@ export function useBarcodeScanner(onScan, { enabled = true } = {}) {
 
         let buffer = '';
         let ultimo = 0;
+        let previo = null;
 
         const onKeyDown = (e) => {
             if (e.ctrlKey || e.altKey || e.metaKey || e.repeat) {
@@ -65,7 +67,7 @@ export function useBarcodeScanner(onScan, { enabled = true } = {}) {
                 if (codigo.length >= LARGO_MINIMO && pausa <= MAX_PAUSA_FIN_MS) {
                     e.preventDefault();
                     e.stopPropagation();
-                    quitarDelCampo(document.activeElement, codigo);
+                    restaurarCampo(previo);
                     onScanRef.current?.(codigo);
                 }
                 return;
@@ -75,6 +77,10 @@ export function useBarcodeScanner(onScan, { enabled = true } = {}) {
             if (e.key.length !== 1) return;
 
             if (pausa > MAX_PAUSA_MS) buffer = '';
+            if (buffer === '') {
+                const el = document.activeElement;
+                previo = esCampo(el) ? { el, valor: el.value } : null;
+            }
             buffer += e.key;
             ultimo = ahora;
         };
